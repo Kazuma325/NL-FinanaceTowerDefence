@@ -21,6 +21,8 @@ public class BattleViewManager : MonoBehaviour
     private readonly Dictionary<int, UnitView> _facilityViews = new Dictionary<int, UnitView>();
     private readonly Dictionary<int, UnitView> _enemyViews = new Dictionary<int, UnitView>();
 
+    private bool _isSubscribed = false;
+
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -33,6 +35,24 @@ public class BattleViewManager : MonoBehaviour
 
     private void OnEnable()
     {
+        if(BattleManager.Instance != null)
+        {
+            SubscribeEvents();
+        }
+    }
+
+    private void OnDisable()
+    {
+        UnsubscribeEvents();
+    }
+    private void Start()
+    {
+        SubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+        if (_isSubscribed) return;
         if (BattleManager.Instance != null)
         {
             BattleManager.Instance.OnFacilityRegistered += HandleFacilityRegistered;
@@ -45,10 +65,12 @@ public class BattleViewManager : MonoBehaviour
         {
             GameManager.Instance.OnPhaseChanged += HandlePhaseChanged;
         }
+        _isSubscribed = true;
     }
 
-    private void OnDisable()
+    private void UnsubscribeEvents()
     {
+        if (!_isSubscribed) return;
         if (BattleManager.Instance != null)
         {
             BattleManager.Instance.OnFacilityRegistered -= HandleFacilityRegistered;
@@ -61,6 +83,7 @@ public class BattleViewManager : MonoBehaviour
         {
             GameManager.Instance.OnPhaseChanged -= HandlePhaseChanged;
         }
+        _isSubscribed = false;
     }
 
     private void HandleFacilityRegistered(Facility facility)

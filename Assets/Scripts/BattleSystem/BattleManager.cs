@@ -26,6 +26,9 @@ public class BattleManager : MonoBehaviour
     public event Action<Enemy> OnEnemySpawned;
     
     private Facility _baseFacility;
+    private bool _hasSpawnedAnyEnemy = false;
+
+    private bool _isSubscribed = false;
 
     private void Awake()
     {
@@ -41,16 +44,38 @@ public class BattleManager : MonoBehaviour
     {
         if (GameManager.Instance != null)
         {
-            GameManager.Instance.OnPhaseChanged += HandlePhaseChanged;
+            SubscribeEvents();
         }
     }
 
     private void OnDisable()
     {
+        UnsubscribeEvents();
+    }
+
+    private void Start()
+    {
+        SubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+        if (_isSubscribed) return;
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.OnPhaseChanged += HandlePhaseChanged;
+        }
+        _isSubscribed = true;
+    }
+
+    private void UnsubscribeEvents()
+    {
+        if (!_isSubscribed) return;
         if (GameManager.Instance != null)
         {
             GameManager.Instance.OnPhaseChanged -= HandlePhaseChanged;
         }
+        _isSubscribed = false;
     }
 
     private void HandlePhaseChanged(GamePhase phase)
@@ -85,6 +110,7 @@ public class BattleManager : MonoBehaviour
     {
         if (enemy == null) return;
         Enemies.Add(enemy);
+        _hasSpawnedAnyEnemy = true;
 
         // SpawnEnemy の末尾に追記
         OnEnemySpawned?.Invoke(enemy);
@@ -93,6 +119,7 @@ public class BattleManager : MonoBehaviour
     private void BeginBattle()
     {
         RemainingTime = waveDurationSeconds;
+        _hasSpawnedAnyEnemy = false;
         IsBattleRunning = true;
     }
 
@@ -178,8 +205,9 @@ public class BattleManager : MonoBehaviour
             return;
         }
 
-        // 条件3: 全敵撃破・基地生存 → 成功
-        if (Enemies.Count == 0)
+        // 条件3: スポーンがすべて完了しており、かつ全敵撃破・基地生存 → 成功
+        bool allSpawned = WaveManager.Instance == null || !WaveManager.Instance.HasRemainingSpawns;
+        if (_hasSpawnedAnyEnemy && allSpawned && Enemies.Count == 0)
         {
             FinishBattle(isBaseDestroyed: false);
         }

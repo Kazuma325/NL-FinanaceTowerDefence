@@ -84,6 +84,25 @@ public class FacilityPlacementController : MonoBehaviour
         }
     }
 
+    public void EnterPlacementMode(FacilityData data)
+    {
+        if (data == null) return;
+
+        EnterPlacementMode(
+            data.facilityType,
+            data.cashCost,
+            data.BuildResourceCostDictionary(),
+            data.domain,
+            data.attackTargetDomain,
+            data.maxHp,
+            data.range,
+            data.attackDamage,
+            data.attackInterval,
+            data.aoeRadius,
+            data.gridSize
+        );
+    }
+
     public void CancelPlacementMode()
     {
         IsPlacing = false;

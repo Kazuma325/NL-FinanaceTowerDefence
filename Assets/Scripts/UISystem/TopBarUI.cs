@@ -1,15 +1,15 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 public class TopBarUI : MonoBehaviour
 {
     [Header("HUD Texts")]
-    [SerializeField] private Text waveText;
-    [SerializeField] private Text phaseText;
-    [SerializeField] private Text cashText;
-    [SerializeField] private Text baseHpText;
-    [SerializeField] private Text resourcesText;
-
+    [SerializeField] private TMP_Text waveText;
+    [SerializeField] private TMP_Text phaseText;
+    [SerializeField] private TMP_Text cashText;
+    [SerializeField] private TMP_Text baseHpText;
+    [SerializeField] private TMP_Text resourcesText;
     [Header("Refresh Interval")]
     [SerializeField] private float refreshInterval = 0.25f;
 

@@ -134,6 +134,12 @@ public class MapGridManager : MonoBehaviour
         );
     }
 
+    // 指定セルに施設があれば true と facilityId を返す
+    public bool TryGetFacilityIdAt(Vector2Int cell, out int facilityId)
+    {
+        return _occupiedCells.TryGetValue(cell, out facilityId);
+    }
+
     // シーンビュー上でグリッドを見やすく表示（開発用）
     private void OnDrawGizmos()
     {

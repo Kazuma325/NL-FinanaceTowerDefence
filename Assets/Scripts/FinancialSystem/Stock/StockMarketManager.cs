@@ -37,6 +37,10 @@ public class StockMarketManager : MonoBehaviour
         {
             BattleManager.Instance.OnFacilityDestroyed += HandleFacilityDestroyed;
         }
+        else
+        {
+            Debug.LogWarning("BattleManager instance is null. Facility destruction events will not be handled.");
+        }
     }
 
     private void OnDisable()

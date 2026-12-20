@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0032060cac3249c438a67ffa4eb6c926, type: 3}
+  m_Name: Cannon
+  m_EditorClassIdentifier: Assembly-CSharp::FacilityData
+  facilityId: 1
+  displayName: Cannon
+  facilityType: 1
+  prefab: {fileID: 8112121174648322212, guid: 2e77dd905e8f89d43a5522557d1bfdf2, type: 3}
+  gridSize: {x: 1, y: 1}
+  domain: 0
+  attackTargetDomain: 0
+  maxHp: 100
+  range: 5
+  attackDamage: 10
+  attackInterval: 1
+  aoeRadius: 0
+  cashCost: 100
+  resourceCosts: []
+  repairCostPerHp: 1
+  producedResource: 0
+  baseProductionPerWave: 10
+  manufacturerCompanyId: 
+  initialStockPrice: 100
+  issuedShares: 1000

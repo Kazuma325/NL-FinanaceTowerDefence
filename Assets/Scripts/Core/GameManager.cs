@@ -174,6 +174,8 @@ public class GameManager : MonoBehaviour
         if (State.currentPhase == nextPhase) return;
         State.currentPhase = nextPhase;
         OnPhaseChanged?.Invoke(nextPhase);
+
+        Debug.Log($"Game Phase changed to {nextPhase}");
     }
 
     private void SetOverlay(OverlayState nextOverlay)
@@ -181,5 +183,6 @@ public class GameManager : MonoBehaviour
         if (CurrentOverlay == nextOverlay) return;
         CurrentOverlay = nextOverlay;
         OnOverlayChanged?.Invoke(nextOverlay);
+        Debug.Log($"Overlay State changed to {nextOverlay}");
     }
 }

@@ -1,17 +1,18 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 public class SettlementOverlayUI : MonoBehaviour
 {
     [Header("Report Texts")]
-    [SerializeField] private Text incomeSummaryText;
-    [SerializeField] private Text expenseSummaryText;
-    [SerializeField] private Text resourceGainedText;
-    [SerializeField] private Text netAndUnrealizedText;
+    [SerializeField] private TMP_Text incomeSummaryText;
+    [SerializeField] private TMP_Text expenseSummaryText;
+    [SerializeField] private TMP_Text resourceGainedText;
+    [SerializeField] private TMP_Text netAndUnrealizedText;
 
     [Header("Shortfall Liquidation")]
     [SerializeField] private GameObject liquidationPanel;
-    [SerializeField] private Text shortfallText;
+    [SerializeField] private TMP_Text shortfallText;
     [SerializeField] private Button confirmCloseButton;
 
     private void OnEnable()
