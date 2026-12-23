@@ -15,8 +15,26 @@ public class SettlementOverlayUI : MonoBehaviour
     [SerializeField] private TMP_Text shortfallText;
     [SerializeField] private Button confirmCloseButton;
 
+    private bool _isSubscribed = false;
+
     private void OnEnable()
     {
+        SubscribeEvents();
+    }
+
+    private void OnDisable()
+    {
+        UnsubscribeEvents();
+    }
+
+    private void Start()
+    {
+        SubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+        if (_isSubscribed) return;
         if (SettlementManager.Instance != null)
         {
             SettlementManager.Instance.OnSettlementCompleted += DisplayReport;
@@ -25,14 +43,17 @@ public class SettlementOverlayUI : MonoBehaviour
                 DisplayReport(SettlementManager.Instance.LastReport);
             }
         }
+        _isSubscribed = true;
     }
 
-    private void OnDisable()
+    private void UnsubscribeEvents()
     {
+        if (!_isSubscribed) return;
         if (SettlementManager.Instance != null)
         {
             SettlementManager.Instance.OnSettlementCompleted -= DisplayReport;
         }
+        _isSubscribed = false;
     }
 
     public void DisplayReport(SettlementReport report)

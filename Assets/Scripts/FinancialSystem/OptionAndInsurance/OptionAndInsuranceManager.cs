@@ -49,6 +49,8 @@ public class OptionAndInsuranceManager : MonoBehaviour
     // Battle中に発生した未精算の保険金（Settlementで収入として受け取る）
     private double _pendingInsurancePayout = 0.0;
 
+    private bool _isSubscribed = false;
+
     public IOptionPriceCalculator PriceCalculator { get; set; } = new FallbackOptionPriceCalculator();
 
     public IReadOnlyList<OptionContract> Options => _options;
@@ -69,20 +71,39 @@ public class OptionAndInsuranceManager : MonoBehaviour
 
     private void OnEnable()
     {
+        SubscribeEvents();
+    }
+
+    private void OnDisable()
+    {
+        UnsubscribeEvents();
+    }
+
+    private void Start()
+    {
+        SubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+        if (_isSubscribed) return;
         if (BattleManager.Instance != null)
         {
             BattleManager.Instance.OnFacilityDamaged += HandleFacilityDamaged;
             BattleManager.Instance.OnFacilityDestroyed += HandleFacilityDestroyed;
         }
+        _isSubscribed = true;
     }
 
-    private void OnDisable()
+    private void UnsubscribeEvents()
     {
+        if (!_isSubscribed) return;
         if (BattleManager.Instance != null)
         {
             BattleManager.Instance.OnFacilityDamaged -= HandleFacilityDamaged;
             BattleManager.Instance.OnFacilityDestroyed -= HandleFacilityDestroyed;
         }
+        _isSubscribed = false;
     }
 
     // --- オプション売買（Battle中は不可、Strategy Phaseのみ） ---

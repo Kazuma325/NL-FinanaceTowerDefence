@@ -115,7 +115,6 @@ public class Enemy : BattleUnit
     public void MoveToward(Vector2 targetWorldPos, float deltaTime, int targetFacilityId = -1)
     {
         if (!IsAlive) return;
-        Debug.Log("Move");
 
         // 空中敵は障害物を無視して直線移動
         if (Domain == UnitDomain.Air || MapGridManager.Instance == null)

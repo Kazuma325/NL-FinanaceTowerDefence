@@ -3,13 +3,18 @@ using UnityEngine;
 
 public static class Pathfinding
 {
+    // 1. 8方向（上下左右＋斜め4方向）
     private static readonly Vector2Int[] Directions =
     {
-        Vector2Int.up,
-        Vector2Int.down,
-        Vector2Int.left,
-        Vector2Int.right
-    };
+    Vector2Int.up,
+    Vector2Int.down,
+    Vector2Int.left,
+    Vector2Int.right,
+    new Vector2Int(1, 1),   // 右上
+    new Vector2Int(1, -1),  // 右下
+    new Vector2Int(-1, 1),  // 左上
+    new Vector2Int(-1, -1)  // 左下
+};
 
     // グリッド上で startCell から goalCell への経路を計算（見つからなければ null）
     public static List<Vector2Int> FindPath(
@@ -56,6 +61,16 @@ public static class Pathfinding
                 if (!grid.IsInsideGrid(neighbor) || closedSet.Contains(neighbor))
                     continue;
 
+                bool isDiagonal = dir.x != 0 && dir.y != 0;
+
+                // コーナーカット（壁の角を斜めにすり抜ける挙動）を防止
+                if (isDiagonal)
+                {
+                    bool sideXWalkable = grid.IsCellWalkable(new Vector2Int(current.x + dir.x, current.y));
+                    bool sideYWalkable = grid.IsCellWalkable(new Vector2Int(current.x, current.y + dir.y));
+                    if (!sideXWalkable || !sideYWalkable) continue;
+                }
+
                 bool walkable = grid.IsCellWalkable(neighbor) || neighbor == goalCell;
                 if (!walkable && allowPassFacilityId >= 0)
                 {
@@ -66,7 +81,9 @@ public static class Pathfinding
                 }
                 if (!walkable) continue;
 
-                int tentativeG = gScore[current] + 1;
+                // 斜めならコスト14、縦横ならコスト10
+                int stepCost = isDiagonal ? 14 : 10;
+                int tentativeG = gScore[current] + stepCost;
                 if (!gScore.TryGetValue(neighbor, out int prevG) || tentativeG < prevG)
                 {
                     cameFrom[neighbor] = current;
@@ -83,9 +100,14 @@ public static class Pathfinding
         return null; // 経路が完全に塞がれている
     }
 
+    // ヒューリスティック：オクタイル距離（8方向移動に最適）
     private static int Heuristic(Vector2Int a, Vector2Int b)
     {
-        return Mathf.Abs(a.x - b.x) + Mathf.Abs(a.y - b.y);
+        int dx = Mathf.Abs(a.x - b.x);
+        int dy = Mathf.Abs(a.y - b.y);
+        int min = Mathf.Min(dx, dy);
+        int max = Mathf.Max(dx, dy);
+        return 14 * min + 10 * (max - min);
     }
 
     private static List<Vector2Int> ReconstructPath(Dictionary<Vector2Int, Vector2Int> cameFrom, Vector2Int current)

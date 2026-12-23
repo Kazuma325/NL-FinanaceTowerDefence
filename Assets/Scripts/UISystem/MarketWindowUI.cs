@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -6,9 +8,10 @@ public class MarketWindowUI : MonoBehaviour
 {
     public enum MarketTab
     {
-        Stock,
-        Resource,
-        Bond
+        Stock = 0,
+        Resource = 1,
+        BondAndLoan = 2,
+        OptionAndInsurance = 3
     }
 
     [Header("Window Root")]
@@ -18,24 +21,40 @@ public class MarketWindowUI : MonoBehaviour
     [SerializeField] private GameObject stockTabPanel;
     [SerializeField] private GameObject resourceTabPanel;
     [SerializeField] private GameObject bondTabPanel;
+    [SerializeField] private GameObject optionTabPanel;
+
+    [Header("List Prefab & Containers")]
+    [SerializeField] private MarketListItemUI listItemPrefab;
+    [SerializeField] private Transform stockListContainer;
+    [SerializeField] private Transform resourceListContainer;
+    [SerializeField] private Transform bondListContainer;
+
+    [Header("Shared Chart (TextMeshPro)")]
+    [SerializeField] private SimpleLineChartUI priceChart;
+    [SerializeField] private TMP_Text chartMaxText;
+    [SerializeField] private TMP_Text chartMinText;
 
     [Header("Stock UI (TextMeshPro)")]
     [SerializeField] private TMP_Text stockInfoText;
+    [SerializeField] private TMP_Text stockHoldingText;
     [SerializeField] private TMP_InputField stockQtyInput;
+    [SerializeField] private Slider stockQtySlider;
     [SerializeField] private TMP_InputField stockLeverageInput;
 
     [Header("Resource UI (TextMeshPro)")]
     [SerializeField] private TMP_Text resourceInfoText;
     [SerializeField] private TMP_InputField resourceQtyInput;
+    [SerializeField] private Slider resourceQtySlider;
 
-    [Header("Bond UI (TextMeshPro)")]
+    [Header("Bond & Loan UI (TextMeshPro)")]
     [SerializeField] private TMP_Text bondInfoText;
     [SerializeField] private TMP_InputField bondQtyInput;
-
-    [Header("Quantity Sliders (任意)")]
-    [SerializeField] private Slider stockQtySlider;
-    [SerializeField] private Slider resourceQtySlider;
     [SerializeField] private Slider bondQtySlider;
+    [SerializeField] private TMP_Text loanInfoText;
+    [SerializeField] private TMP_InputField loanAmountInput;
+
+    [Header("Option & Insurance UI (TextMeshPro)")]
+    [SerializeField] private TMP_Text optionInfoText;
 
     [Header("Feedback")]
     [SerializeField] private TMP_Text messageText;
@@ -45,40 +64,112 @@ public class MarketWindowUI : MonoBehaviour
     private ResourceType _selectedResource = ResourceType.Wood;
     private int _selectedBondId = -1;
 
+    private readonly Dictionary<int, MarketListItemUI> _stockItems = new Dictionary<int, MarketListItemUI>();
+    private readonly Dictionary<ResourceType, MarketListItemUI> _resourceItems = new Dictionary<ResourceType, MarketListItemUI>();
+    private readonly Dictionary<int, MarketListItemUI> _bondItems = new Dictionary<int, MarketListItemUI>();
+
+    private bool _isSubscribed = false;
+
     private void Awake()
     {
-        // スライダー ↔ InputField の双方向連動を登録
         BindSliderAndInput(stockQtySlider, stockQtyInput, isInteger: true);
         BindSliderAndInput(resourceQtySlider, resourceQtyInput, isInteger: false);
         BindSliderAndInput(bondQtySlider, bondQtyInput, isInteger: true);
+    }
+
+    private void Start()
+    {
+        SubscribeEvents();
+        RebuildAllLists();
     }
 
     private void OnEnable()
     {
         if (MarketManager.Instance != null)
         {
-            MarketManager.Instance.OnMarketTick += RefreshCurrentTab;
+            SubscribeEvents();
         }
     }
 
     private void OnDisable()
     {
+        UnsubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+        if (_isSubscribed) return;
+
         if (MarketManager.Instance != null)
         {
-            MarketManager.Instance.OnMarketTick -= RefreshCurrentTab;
+            MarketManager.Instance.OnMarketTick += HandleMarketTick;
         }
+        if (PriceHistoryManager.Instance != null)
+        {
+            PriceHistoryManager.Instance.OnHistoryUpdated += RefreshChart;
+        }
+
+        _isSubscribed = true;
     }
 
-    public void OpenWindow(MarketTab tab = MarketTab.Stock)
+    private void UnsubscribeEvents()
     {
-        if (windowPanel != null) windowPanel.SetActive(true);
-        SwitchTab(tab);
+        if (!_isSubscribed) return;
+
+        if (MarketManager.Instance != null)
+        {
+            MarketManager.Instance.OnMarketTick -= HandleMarketTick;
+        }
+        if (PriceHistoryManager.Instance != null)
+        {
+            PriceHistoryManager.Instance.OnHistoryUpdated -= RefreshChart;
+        }
+
+        _isSubscribed = false;
     }
 
-    // Unityの Button.OnClick() から呼ぶための引数なし版
+    private void HandleMarketTick()
+    {
+        if (windowPanel == null || !windowPanel.activeSelf) return;
+        RefreshCurrentTab();
+        UpdateListValues();
+    }
+
+    private void BindSliderAndInput(Slider slider, TMP_InputField input, bool isInteger)
+    {
+        if (slider == null || input == null) return;
+
+        slider.onValueChanged.AddListener(val =>
+        {
+            string text = isInteger ? Mathf.RoundToInt(val).ToString() : val.ToString("F1");
+            input.SetTextWithoutNotify(text);
+        });
+
+        input.onEndEdit.AddListener(text =>
+        {
+            if (float.TryParse(text, out float val))
+            {
+                val = Mathf.Clamp(val, slider.minValue, slider.maxValue);
+                slider.SetValueWithoutNotify(val);
+                string formatted = isInteger ? Mathf.RoundToInt(val).ToString() : val.ToString("F1");
+                input.SetTextWithoutNotify(formatted);
+            }
+        });
+    }
+
+    // --- ウィンドウ開閉・タブ切替 ---
+
+    // Unity の Button.OnClick() 用（引数なし）
     public void OpenWindow()
     {
         OpenWindow(MarketTab.Stock);
+    }
+
+    public void OpenWindow(MarketTab tab)
+    {
+        if (windowPanel != null) windowPanel.SetActive(true);
+        RebuildAllLists();
+        SwitchTab(tab);
     }
 
     public void CloseWindow()
@@ -96,8 +187,11 @@ public class MarketWindowUI : MonoBehaviour
         _currentTab = tab;
         if (stockTabPanel != null) stockTabPanel.SetActive(tab == MarketTab.Stock);
         if (resourceTabPanel != null) resourceTabPanel.SetActive(tab == MarketTab.Resource);
-        if (bondTabPanel != null) bondTabPanel.SetActive(tab == MarketTab.Bond);
+        if (bondTabPanel != null) bondTabPanel.SetActive(tab == MarketTab.BondAndLoan);
+        if (optionTabPanel != null) optionTabPanel.SetActive(tab == MarketTab.OptionAndInsurance);
+
         RefreshCurrentTab();
+        RefreshChart();
     }
 
     public void OpenStockById(int stockId)
@@ -110,13 +204,138 @@ public class MarketWindowUI : MonoBehaviour
     {
         _selectedResource = (ResourceType)resourceTypeIndex;
         RefreshCurrentTab();
+        RefreshChart();
     }
 
     public void SelectBond(int bondId)
     {
         _selectedBondId = bondId;
         RefreshCurrentTab();
+        RefreshChart();
     }
+
+    // --- 動的リスト生成 ---
+
+    public void RebuildAllLists()
+    {
+        BuildStockList();
+        BuildResourceList();
+        BuildBondList();
+    }
+
+    private void BuildStockList()
+    {
+        if (stockListContainer == null || listItemPrefab == null || StockMarketManager.Instance == null) return;
+
+        ClearContainer(stockListContainer);
+        _stockItems.Clear();
+
+        foreach (var kv in StockMarketManager.Instance.Stocks)
+        {
+            Stock s = kv.Value;
+            if (_selectedStockId < 0) _selectedStockId = s.Id;
+
+            MarketListItemUI item = Instantiate(listItemPrefab, stockListContainer);
+            int capturedId = s.Id;
+            item.Setup(s.Symbol, $"{s.CurrentPrice:N2}", () =>
+            {
+                _selectedStockId = capturedId;
+                RefreshStockInfo();
+                RefreshChart();
+            });
+            _stockItems[s.Id] = item;
+        }
+    }
+
+    private void BuildResourceList()
+    {
+        if (resourceListContainer == null || listItemPrefab == null || EconomyManager.Instance == null) return;
+
+        ClearContainer(resourceListContainer);
+        _resourceItems.Clear();
+
+        foreach (ResourceType type in Enum.GetValues(typeof(ResourceType)))
+        {
+            ResourceState state = EconomyManager.Instance.GetResourceState(type);
+            MarketListItemUI item = Instantiate(listItemPrefab, resourceListContainer);
+            ResourceType capturedType = type;
+            item.Setup(type.ToString(), $"{state.marketPrice:N2}", () =>
+            {
+                _selectedResource = capturedType;
+                RefreshResourceInfo();
+                RefreshChart();
+            });
+            _resourceItems[type] = item;
+        }
+    }
+
+    private void BuildBondList()
+    {
+        if (bondListContainer == null || listItemPrefab == null || BondAndLoanManager.Instance == null) return;
+
+        ClearContainer(bondListContainer);
+        _bondItems.Clear();
+
+        foreach (var kv in BondAndLoanManager.Instance.Bonds)
+        {
+            Bond b = kv.Value;
+            if (_selectedBondId < 0) _selectedBondId = b.Id;
+
+            MarketListItemUI item = Instantiate(listItemPrefab, bondListContainer);
+            int capturedId = b.Id;
+            item.Setup(b.Symbol, $"{b.CurrentPrice:N2}", () =>
+            {
+                _selectedBondId = capturedId;
+                RefreshBondInfo();
+                RefreshChart();
+            });
+            _bondItems[b.Id] = item;
+        }
+    }
+
+    private void UpdateListValues()
+    {
+        if (StockMarketManager.Instance != null)
+        {
+            foreach (var kv in _stockItems)
+            {
+                if (StockMarketManager.Instance.Stocks.TryGetValue(kv.Key, out Stock s))
+                {
+                    kv.Value.UpdateValue($"{s.CurrentPrice:N2}");
+                }
+            }
+        }
+
+        if (EconomyManager.Instance != null)
+        {
+            foreach (var kv in _resourceItems)
+            {
+                var state = EconomyManager.Instance.GetResourceState(kv.Key);
+                kv.Value.UpdateValue($"{state.marketPrice:N2}");
+            }
+        }
+
+        if (BondAndLoanManager.Instance != null)
+        {
+            foreach (var kv in _bondItems)
+            {
+                if (BondAndLoanManager.Instance.Bonds.TryGetValue(kv.Key, out Bond b))
+                {
+                    kv.Value.UpdateValue($"{b.CurrentPrice:N2}");
+                }
+            }
+        }
+    }
+
+    private void ClearContainer(Transform container)
+    {
+        for (int i = container.childCount - 1; i >= 0; i--)
+        {
+            Destroy(container.GetChild(i).gameObject);
+        }
+    }
+
+    // --- 情報・チャート更新 ---
 
     public void RefreshCurrentTab()
     {
@@ -130,10 +349,41 @@ public class MarketWindowUI : MonoBehaviour
             case MarketTab.Resource:
                 RefreshResourceInfo();
                 break;
-            case MarketTab.Bond:
+            case MarketTab.BondAndLoan:
                 RefreshBondInfo();
                 break;
+            case MarketTab.OptionAndInsurance:
+                RefreshOptionInfo();
+                break;
         }
+    }
+
+    private void RefreshChart()
+    {
+        Debug.Log("Refreshing chart...");
+        if (priceChart == null || PriceHistoryManager.Instance == null) return;
+        Debug.Log($"priceChart!=null && PriceHistoryManager.Instance!=null");
+        if (windowPanel == null || !windowPanel.activeSelf) return;
+        Debug.Log($"windowPanel!=null && windowPanel.activeSelf");
+
+        IReadOnlyList<double> history = null;
+        switch (_currentTab)
+        {
+            case MarketTab.Stock:
+                if (_selectedStockId >= 0) history = PriceHistoryManager.Instance.GetStockHistory(_selectedStockId);
+                break;
+            case MarketTab.Resource:
+                history = PriceHistoryManager.Instance.GetResourceHistory(_selectedResource);
+                break;
+            case MarketTab.BondAndLoan:
+                if (_selectedBondId >= 0) history = PriceHistoryManager.Instance.GetBondHistory(_selectedBondId);
+                break;
+        }
+
+        priceChart.SetData(history);
+        bool hasData = history != null && history.Count > 0;
+        if (chartMaxText != null) chartMaxText.text = hasData ? $"{priceChart.MaxValue:N2}" : "-";
+        if (chartMinText != null) chartMinText.text = hasData ? $"{priceChart.MinValue:N2}" : "-";
     }
 
     private void RefreshStockInfo()
@@ -143,11 +393,18 @@ public class MarketWindowUI : MonoBehaviour
         if (_selectedStockId < 0 || !StockMarketManager.Instance.Stocks.TryGetValue(_selectedStockId, out Stock stock))
         {
             stockInfoText.text = "銘柄を選択してください";
+            if (stockHoldingText != null) stockHoldingText.text = "";
             return;
         }
 
         string status = stock.IsTradable ? "取引可能" : "破壊済み（取引不可）";
         stockInfoText.text = $"{stock.Symbol} ({stock.Kind})\n価格: {stock.CurrentPrice:N2}\n状態: {status}";
+
+        if (stockHoldingText != null)
+        {
+            // ※ 保有数の取得APIが異なる場合は適宜調整してください
+            stockHoldingText.text = $"発行済株式: {stock.IssuedShares:N0}";
+        }
     }
 
     private void RefreshResourceInfo()
@@ -159,15 +416,28 @@ public class MarketWindowUI : MonoBehaviour
 
     private void RefreshBondInfo()
     {
-        if (bondInfoText == null || BondAndLoanManager.Instance == null) return;
-
-        if (_selectedBondId < 0 || !BondAndLoanManager.Instance.Bonds.TryGetValue(_selectedBondId, out Bond bond))
+        if (bondInfoText != null && BondAndLoanManager.Instance != null)
         {
-            bondInfoText.text = "債券を選択してください";
-            return;
+            if (_selectedBondId < 0 || !BondAndLoanManager.Instance.Bonds.TryGetValue(_selectedBondId, out Bond bond))
+            {
+                bondInfoText.text = "債券を選択してください";
+            }
+            else
+            {
+                bondInfoText.text = $"{bond.Symbol} ({bond.Type})\n価格: {bond.CurrentPrice:N2}\n利率: {bond.CouponRate * 100:F1}%";
+            }
         }
 
-        bondInfoText.text = $"{bond.Symbol} ({bond.Type})\n価格: {bond.CurrentPrice:N2}\n利率: {bond.CouponRate * 100:F1}%";
+        if (loanInfoText != null && GameManager.Instance != null)
+        {
+            loanInfoText.text = $"現金残高: {GameManager.Instance.State.cash:N0}";
+        }
+    }
+
+    private void RefreshOptionInfo()
+    {
+        if (optionInfoText == null) return;
+        optionInfoText.text = "オプション・保険取引は現在準備中です。\nOptionAndInsuranceManager の公開APIに合わせてボタンを接続できます。";
     }
 
     // --- 取引ボタン用コールバック ---
@@ -250,29 +520,5 @@ public class MarketWindowUI : MonoBehaviour
     {
         value = 0.0;
         return field != null && double.TryParse(field.text, out value) && value > 0.0;
-    }
-
-    private void BindSliderAndInput(Slider slider, TMP_InputField input, bool isInteger)
-    {
-        if (slider == null || input == null) return;
-
-        // スライダー操作時 → InputField を更新
-        slider.onValueChanged.AddListener(val =>
-        {
-            string text = isInteger ? Mathf.RoundToInt(val).ToString() : val.ToString("F1");
-            input.SetTextWithoutNotify(text);
-        });
-
-        // InputField 入力完了時 → スライダーを更新
-        input.onEndEdit.AddListener(text =>
-        {
-            if (float.TryParse(text, out float val))
-            {
-                val = Mathf.Clamp(val, slider.minValue, slider.maxValue);
-                slider.SetValueWithoutNotify(val);
-                string formatted = isInteger ? Mathf.RoundToInt(val).ToString() : val.ToString("F1");
-                input.SetTextWithoutNotify(formatted);
-            }
-        });
     }
 }

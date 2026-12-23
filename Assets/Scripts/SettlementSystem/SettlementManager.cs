@@ -11,6 +11,7 @@ public class SettlementManager : MonoBehaviour
 
     private double _pendingEnemyKillCash = 0.0;
     private bool _hasSettledForCurrentOverlay = false;
+    private bool _isSubscribed = false;
 
     public SettlementReport LastReport { get; private set; }
 
@@ -29,6 +30,22 @@ public class SettlementManager : MonoBehaviour
 
     private void OnEnable()
     {
+        SubscribeEvents();
+    }
+
+    private void OnDisable()
+    {
+        UnsubscribeEvents();
+    }
+
+    private void Start()
+    {
+        SubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+        if (_isSubscribed) return;
         if (BattleManager.Instance != null)
         {
             BattleManager.Instance.OnEnemyKilled += HandleEnemyKilled;
@@ -37,10 +54,12 @@ public class SettlementManager : MonoBehaviour
         {
             GameManager.Instance.OnOverlayChanged += HandleOverlayChanged;
         }
+        _isSubscribed = true;
     }
 
-    private void OnDisable()
+    private void UnsubscribeEvents()
     {
+        if (!_isSubscribed) return;
         if (BattleManager.Instance != null)
         {
             BattleManager.Instance.OnEnemyKilled -= HandleEnemyKilled;
@@ -49,6 +68,7 @@ public class SettlementManager : MonoBehaviour
         {
             GameManager.Instance.OnOverlayChanged -= HandleOverlayChanged;
         }
+        _isSubscribed = false;
     }
 
     private void HandleEnemyKilled(Enemy enemy, Facility killer)

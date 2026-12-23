@@ -24,6 +24,8 @@ public class MarketManager : MonoBehaviour
     private double _pendingResourceSupplyImpact = 0.0;
     private double _timer = 0.0;
 
+    private bool _isSubscribed = false;
+
     // UI側が購読する市場更新通知（UI更新頻度0.2〜0.5秒と分離可能）
     public event Action OnMarketTick;
 
@@ -39,20 +41,39 @@ public class MarketManager : MonoBehaviour
 
     private void OnEnable()
     {
-        if (BattleManager.Instance != null)
-        {
-            BattleManager.Instance.OnEnemyKilled += HandleEnemyKilled;
-            BattleManager.Instance.OnFacilityDamaged += HandleFacilityDamaged;
-        }
+        SubscribeEvents();
     }
 
     private void OnDisable()
     {
+        UnsubscribeEvents();
+    }
+
+    private void Start()
+    {
+        SubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+        if (_isSubscribed) return;
+        if (BattleManager.Instance != null)
+        {
+            BattleManager.Instance.OnEnemyKilled += HandleEnemyKilled;
+            BattleManager.Instance.OnFacilityDamaged += HandleFacilityDamaged;
+            _isSubscribed = true;
+        }
+    }
+
+    private void UnsubscribeEvents()
+    {
+        if (!_isSubscribed) return;
         if (BattleManager.Instance != null)
         {
             BattleManager.Instance.OnEnemyKilled -= HandleEnemyKilled;
             BattleManager.Instance.OnFacilityDamaged -= HandleFacilityDamaged;
         }
+        _isSubscribed = false;
     }
 
     private void Update()

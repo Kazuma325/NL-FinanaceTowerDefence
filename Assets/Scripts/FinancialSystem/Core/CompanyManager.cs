@@ -12,6 +12,7 @@ public class CompanyManager : MonoBehaviour
 
     private readonly Dictionary<string, Company> _companies = new Dictionary<string, Company>();
     private readonly Dictionary<int, string> _facilityToCompany = new Dictionary<int, string>();
+    private bool _isSubscribed = false;
 
     public IReadOnlyDictionary<string, Company> Companies => _companies;
 
@@ -29,18 +30,37 @@ public class CompanyManager : MonoBehaviour
 
     private void OnEnable()
     {
-        if (BattleManager.Instance != null)
-        {
-            BattleManager.Instance.OnFacilityDestroyed += HandleFacilityDestroyed;
-        }
+        SubscribeEvents();
     }
 
     private void OnDisable()
     {
+        UnsubscribeEvents();
+    }
+
+    private void Start()
+    {
+        SubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+        if (_isSubscribed) return;
+        if (BattleManager.Instance != null)
+        {
+            BattleManager.Instance.OnFacilityDestroyed += HandleFacilityDestroyed;
+        }
+        _isSubscribed = true;
+    }
+
+    private void UnsubscribeEvents()
+    {
+        if (!_isSubscribed) return;
         if (BattleManager.Instance != null)
         {
             BattleManager.Instance.OnFacilityDestroyed -= HandleFacilityDestroyed;
         }
+        _isSubscribed = false;
     }
 
     public Company RegisterCompany(Company company)

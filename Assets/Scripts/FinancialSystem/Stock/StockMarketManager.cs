@@ -14,6 +14,8 @@ public class StockMarketManager : MonoBehaviour
     private readonly Dictionary<int, Stock> _stocks = new Dictionary<int, Stock>();
     private readonly List<StockPosition> _positions = new List<StockPosition>();
 
+    private bool _isSubscribed = false;
+
     public IReadOnlyDictionary<int, Stock> Stocks => _stocks;
     public IReadOnlyList<StockPosition> Positions => _positions;
 
@@ -33,22 +35,37 @@ public class StockMarketManager : MonoBehaviour
 
     private void OnEnable()
     {
-        if (BattleManager.Instance != null)
-        {
-            BattleManager.Instance.OnFacilityDestroyed += HandleFacilityDestroyed;
-        }
-        else
-        {
-            Debug.LogWarning("BattleManager instance is null. Facility destruction events will not be handled.");
-        }
+        SubscribeEvents();
     }
 
     private void OnDisable()
     {
+        UnsubscribeEvents();
+    }
+
+    private void Start()
+    {
+        SubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+                if (_isSubscribed) return;
+        if (BattleManager.Instance != null)
+        {
+            BattleManager.Instance.OnFacilityDestroyed += HandleFacilityDestroyed;
+        }
+        _isSubscribed = true;
+    }
+
+    private void UnsubscribeEvents()
+    {
+        if (!_isSubscribed) return;
         if (BattleManager.Instance != null)
         {
             BattleManager.Instance.OnFacilityDestroyed -= HandleFacilityDestroyed;
         }
+        _isSubscribed = false;
     }
 
     // --- 銘柄登録 ---

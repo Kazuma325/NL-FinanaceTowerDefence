@@ -15,6 +15,8 @@ public class UIManager : MonoBehaviour
     [SerializeField] private GameObject repairOverlay;
     [SerializeField] private GameObject gameOverOverlay;
 
+    private bool _isSubscribed = false;
+
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -29,21 +31,40 @@ public class UIManager : MonoBehaviour
     {
         if (GameManager.Instance != null)
         {
-            GameManager.Instance.OnPhaseChanged += HandlePhaseChanged;
-            GameManager.Instance.OnOverlayChanged += HandleOverlayChanged;
-            // 初期状態を反映
-            HandlePhaseChanged(GameManager.Instance.State.currentPhase);
-            HandleOverlayChanged(GameManager.Instance.CurrentOverlay);
+            SubscribeEvents();
         }
     }
 
     private void OnDisable()
     {
+        UnsubscribeEvents();
+    }
+
+    private void Start()
+    {
+        SubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+        if (_isSubscribed) return;
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.OnPhaseChanged += HandlePhaseChanged;
+            GameManager.Instance.OnOverlayChanged += HandleOverlayChanged;
+        }
+        _isSubscribed = true;
+    }
+
+    private void UnsubscribeEvents()
+    {
+        if (!_isSubscribed) return;
         if (GameManager.Instance != null)
         {
             GameManager.Instance.OnPhaseChanged -= HandlePhaseChanged;
             GameManager.Instance.OnOverlayChanged -= HandleOverlayChanged;
         }
+        _isSubscribed = false;
     }
 
     private void HandlePhaseChanged(GamePhase phase)

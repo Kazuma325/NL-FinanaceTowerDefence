@@ -33,6 +33,7 @@ public class BattleResultCollector : MonoBehaviour
     public BattleResultSummary LastSummary { get; private set; }
 
     private BattleResultSummary _current;
+    private bool _isSubscribed = false;
 
     private void Awake()
     {
@@ -46,6 +47,22 @@ public class BattleResultCollector : MonoBehaviour
 
     private void OnEnable()
     {
+        SubscribeEvents();
+    }
+
+    private void OnDisable()
+    {
+        UnsubscribeEvents();
+    }
+
+    private void Start()
+    {
+        SubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+        if (_isSubscribed) return;
         if (GameManager.Instance != null)
         {
             GameManager.Instance.OnPhaseChanged += HandlePhaseChanged;
@@ -56,10 +73,12 @@ public class BattleResultCollector : MonoBehaviour
             BattleManager.Instance.OnFacilityDamaged += HandleFacilityDamaged;
             BattleManager.Instance.OnFacilityDestroyed += HandleFacilityDestroyed;
         }
+        _isSubscribed = true;
     }
 
-    private void OnDisable()
+    private void UnsubscribeEvents()
     {
+        if (!_isSubscribed) return;
         if (GameManager.Instance != null)
         {
             GameManager.Instance.OnPhaseChanged -= HandlePhaseChanged;
@@ -70,6 +89,7 @@ public class BattleResultCollector : MonoBehaviour
             BattleManager.Instance.OnFacilityDamaged -= HandleFacilityDamaged;
             BattleManager.Instance.OnFacilityDestroyed -= HandleFacilityDestroyed;
         }
+        _isSubscribed = false;
     }
 
     private void HandlePhaseChanged(GamePhase phase)

@@ -14,6 +14,8 @@ public class PriceHistoryManager : MonoBehaviour
     private readonly Dictionary<ResourceType, List<double>> _resourceHistory = new Dictionary<ResourceType, List<double>>();
     private readonly Dictionary<int, List<double>> _bondHistory = new Dictionary<int, List<double>>();
 
+    private bool _isSubscribed = false;
+
     public event Action OnHistoryUpdated;
 
     private void Awake()
@@ -28,18 +30,37 @@ public class PriceHistoryManager : MonoBehaviour
 
     private void OnEnable()
     {
-        if (MarketManager.Instance != null)
-        {
-            MarketManager.Instance.OnMarketTick += RecordSnapshot;
-        }
+        SubscribeEvents();
     }
 
     private void OnDisable()
     {
+        UnsubscribeEvents();
+    }
+
+    private void Start()
+    {
+        SubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+        if (_isSubscribed) return;
+        if (MarketManager.Instance != null)
+        {
+            MarketManager.Instance.OnMarketTick += RecordSnapshot;
+            _isSubscribed = true;
+        }
+    }
+
+    private void UnsubscribeEvents()
+    {
+        if (!_isSubscribed) return;
         if (MarketManager.Instance != null)
         {
             MarketManager.Instance.OnMarketTick -= RecordSnapshot;
         }
+        _isSubscribed = false;
     }
 
     public void RecordSnapshot()
