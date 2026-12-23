@@ -23,13 +23,13 @@ public class MarketWindowUI : MonoBehaviour
     [SerializeField] private GameObject bondTabPanel;
     [SerializeField] private GameObject optionTabPanel;
 
-    [Header("List Prefab & Containers")]
-    [SerializeField] private MarketListItemUI listItemPrefab;
+    [Header("Chart Card Prefab & Containers")]
+    [SerializeField] private MarketChartCardUI chartCardPrefab;
     [SerializeField] private Transform stockListContainer;
     [SerializeField] private Transform resourceListContainer;
     [SerializeField] private Transform bondListContainer;
 
-    [Header("Shared Chart (TextMeshPro)")]
+    [Header("Detail Chart (任意・選択中銘柄の拡大チャート)")]
     [SerializeField] private SimpleLineChartUI priceChart;
     [SerializeField] private TMP_Text chartMaxText;
     [SerializeField] private TMP_Text chartMinText;
@@ -60,13 +60,15 @@ public class MarketWindowUI : MonoBehaviour
     [SerializeField] private TMP_Text messageText;
 
     private MarketTab _currentTab = MarketTab.Stock;
+    private ChartTimeframe _currentTimeframe = ChartTimeframe.Last30;
+
     private int _selectedStockId = -1;
     private ResourceType _selectedResource = ResourceType.Wood;
     private int _selectedBondId = -1;
 
-    private readonly Dictionary<int, MarketListItemUI> _stockItems = new Dictionary<int, MarketListItemUI>();
-    private readonly Dictionary<ResourceType, MarketListItemUI> _resourceItems = new Dictionary<ResourceType, MarketListItemUI>();
-    private readonly Dictionary<int, MarketListItemUI> _bondItems = new Dictionary<int, MarketListItemUI>();
+    private readonly Dictionary<int, MarketChartCardUI> _stockCards = new Dictionary<int, MarketChartCardUI>();
+    private readonly Dictionary<ResourceType, MarketChartCardUI> _resourceCards = new Dictionary<ResourceType, MarketChartCardUI>();
+    private readonly Dictionary<int, MarketChartCardUI> _bondCards = new Dictionary<int, MarketChartCardUI>();
 
     private bool _isSubscribed = false;
 
@@ -85,10 +87,7 @@ public class MarketWindowUI : MonoBehaviour
 
     private void OnEnable()
     {
-        if (MarketManager.Instance != null)
-        {
-            SubscribeEvents();
-        }
+        SubscribeEvents();
     }
 
     private void OnDisable()
@@ -100,16 +99,22 @@ public class MarketWindowUI : MonoBehaviour
     {
         if (_isSubscribed) return;
 
+        bool subscribedAny = false;
         if (MarketManager.Instance != null)
         {
             MarketManager.Instance.OnMarketTick += HandleMarketTick;
+            subscribedAny = true;
         }
         if (PriceHistoryManager.Instance != null)
         {
-            PriceHistoryManager.Instance.OnHistoryUpdated += RefreshChart;
+            PriceHistoryManager.Instance.OnHistoryUpdated += HandleHistoryUpdated;
+            subscribedAny = true;
         }
 
-        _isSubscribed = true;
+        if (subscribedAny)
+        {
+            _isSubscribed = true;
+        }
     }
 
     private void UnsubscribeEvents()
@@ -122,7 +127,7 @@ public class MarketWindowUI : MonoBehaviour
         }
         if (PriceHistoryManager.Instance != null)
         {
-            PriceHistoryManager.Instance.OnHistoryUpdated -= RefreshChart;
+            PriceHistoryManager.Instance.OnHistoryUpdated -= HandleHistoryUpdated;
         }
 
         _isSubscribed = false;
@@ -132,7 +137,20 @@ public class MarketWindowUI : MonoBehaviour
     {
         if (windowPanel == null || !windowPanel.activeSelf) return;
         RefreshCurrentTab();
-        UpdateListValues();
+        UpdateAllCards();
+    }
+
+    private void HandleHistoryUpdated()
+    {
+        if (windowPanel == null || !windowPanel.activeSelf) return;
+        UpdateAllCards();
+        RefreshDetailChart();
+    }
+
+    private int GetFixedSlotCount()
+    {
+        // Last30 の時だけ左端から30枠で固定描画し、それ以外は全幅に均等配置
+        return _currentTimeframe == ChartTimeframe.Last30 ? 30 : 0;
     }
 
     private void BindSliderAndInput(Slider slider, TMP_InputField input, bool isInteger)
@@ -157,9 +175,8 @@ public class MarketWindowUI : MonoBehaviour
         });
     }
 
-    // --- ウィンドウ開閉・タブ切替 ---
+    // --- ウィンドウ開閉・タブ・期間切替 ---
 
-    // Unity の Button.OnClick() 用（引数なし）
     public void OpenWindow()
     {
         OpenWindow(MarketTab.Stock);
@@ -191,7 +208,16 @@ public class MarketWindowUI : MonoBehaviour
         if (optionTabPanel != null) optionTabPanel.SetActive(tab == MarketTab.OptionAndInsurance);
 
         RefreshCurrentTab();
-        RefreshChart();
+        UpdateAllCards();
+        RefreshDetailChart();
+    }
+
+    // 期間切替ボタンの OnClick() に接続 (0:Last30, 1:CurrentWave, 2:Last3Waves, 3:All)
+    public void SetTimeframe(int timeframeIndex)
+    {
+        _currentTimeframe = (ChartTimeframe)Mathf.Clamp(timeframeIndex, 0, 3);
+        UpdateAllCards();
+        RefreshDetailChart();
     }
 
     public void OpenStockById(int stockId)
@@ -204,124 +230,130 @@ public class MarketWindowUI : MonoBehaviour
     {
         _selectedResource = (ResourceType)resourceTypeIndex;
         RefreshCurrentTab();
-        RefreshChart();
+        RefreshDetailChart();
     }
 
     public void SelectBond(int bondId)
     {
         _selectedBondId = bondId;
         RefreshCurrentTab();
-        RefreshChart();
+        RefreshDetailChart();
     }
 
-    // --- 動的リスト生成 ---
+    // --- チャートカード一覧の生成・更新 ---
 
     public void RebuildAllLists()
     {
-        BuildStockList();
-        BuildResourceList();
-        BuildBondList();
+        BuildStockCards();
+        BuildResourceCards();
+        BuildBondCards();
+        UpdateAllCards();
     }
 
-    private void BuildStockList()
+    private void BuildStockCards()
     {
-        if (stockListContainer == null || listItemPrefab == null || StockMarketManager.Instance == null) return;
+        if (stockListContainer == null || chartCardPrefab == null || StockMarketManager.Instance == null) return;
 
         ClearContainer(stockListContainer);
-        _stockItems.Clear();
+        _stockCards.Clear();
 
         foreach (var kv in StockMarketManager.Instance.Stocks)
         {
             Stock s = kv.Value;
             if (_selectedStockId < 0) _selectedStockId = s.Id;
 
-            MarketListItemUI item = Instantiate(listItemPrefab, stockListContainer);
+            MarketChartCardUI card = Instantiate(chartCardPrefab, stockListContainer);
             int capturedId = s.Id;
-            item.Setup(s.Symbol, $"{s.CurrentPrice:N2}", () =>
+            card.Setup(s.Symbol, () =>
             {
                 _selectedStockId = capturedId;
                 RefreshStockInfo();
-                RefreshChart();
+                RefreshDetailChart();
             });
-            _stockItems[s.Id] = item;
+            _stockCards[s.Id] = card;
         }
     }
 
-    private void BuildResourceList()
+    private void BuildResourceCards()
     {
-        if (resourceListContainer == null || listItemPrefab == null || EconomyManager.Instance == null) return;
+        if (resourceListContainer == null || chartCardPrefab == null || EconomyManager.Instance == null) return;
 
         ClearContainer(resourceListContainer);
-        _resourceItems.Clear();
+        _resourceCards.Clear();
 
         foreach (ResourceType type in Enum.GetValues(typeof(ResourceType)))
         {
-            ResourceState state = EconomyManager.Instance.GetResourceState(type);
-            MarketListItemUI item = Instantiate(listItemPrefab, resourceListContainer);
+            MarketChartCardUI card = Instantiate(chartCardPrefab, resourceListContainer);
             ResourceType capturedType = type;
-            item.Setup(type.ToString(), $"{state.marketPrice:N2}", () =>
+            card.Setup(type.ToString(), () =>
             {
                 _selectedResource = capturedType;
                 RefreshResourceInfo();
-                RefreshChart();
+                RefreshDetailChart();
             });
-            _resourceItems[type] = item;
+            _resourceCards[type] = card;
         }
     }
 
-    private void BuildBondList()
+    private void BuildBondCards()
     {
-        if (bondListContainer == null || listItemPrefab == null || BondAndLoanManager.Instance == null) return;
+        if (bondListContainer == null || chartCardPrefab == null || BondAndLoanManager.Instance == null) return;
 
         ClearContainer(bondListContainer);
-        _bondItems.Clear();
+        _bondCards.Clear();
 
         foreach (var kv in BondAndLoanManager.Instance.Bonds)
         {
             Bond b = kv.Value;
             if (_selectedBondId < 0) _selectedBondId = b.Id;
 
-            MarketListItemUI item = Instantiate(listItemPrefab, bondListContainer);
+            MarketChartCardUI card = Instantiate(chartCardPrefab, bondListContainer);
             int capturedId = b.Id;
-            item.Setup(b.Symbol, $"{b.CurrentPrice:N2}", () =>
+            card.Setup(b.Symbol, () =>
             {
                 _selectedBondId = capturedId;
                 RefreshBondInfo();
-                RefreshChart();
+                RefreshDetailChart();
             });
-            _bondItems[b.Id] = item;
+            _bondCards[b.Id] = card;
         }
     }
 
-    private void UpdateListValues()
+    private void UpdateAllCards()
     {
+        if (PriceHistoryManager.Instance == null) return;
+        int slots = GetFixedSlotCount();
+
         if (StockMarketManager.Instance != null)
         {
-            foreach (var kv in _stockItems)
+            foreach (var kv in _stockCards)
             {
                 if (StockMarketManager.Instance.Stocks.TryGetValue(kv.Key, out Stock s))
                 {
-                    kv.Value.UpdateValue($"{s.CurrentPrice:N2}");
+                    var history = PriceHistoryManager.Instance.GetStockHistory(kv.Key, _currentTimeframe);
+                    kv.Value.UpdateView(s.CurrentPrice, history, slots);
                 }
             }
         }
 
         if (EconomyManager.Instance != null)
         {
-            foreach (var kv in _resourceItems)
+            foreach (var kv in _resourceCards)
             {
                 var state = EconomyManager.Instance.GetResourceState(kv.Key);
-                kv.Value.UpdateValue($"{state.marketPrice:N2}");
+                var history = PriceHistoryManager.Instance.GetResourceHistory(kv.Key, _currentTimeframe);
+                kv.Value.UpdateView(state.marketPrice, history, slots);
             }
         }
 
         if (BondAndLoanManager.Instance != null)
         {
-            foreach (var kv in _bondItems)
+            foreach (var kv in _bondCards)
             {
                 if (BondAndLoanManager.Instance.Bonds.TryGetValue(kv.Key, out Bond b))
                 {
-                    kv.Value.UpdateValue($"{b.CurrentPrice:N2}");
+                    var history = PriceHistoryManager.Instance.GetBondHistory(kv.Key, _currentTimeframe);
+                    kv.Value.UpdateView(b.CurrentPrice, history, slots);
                 }
             }
         }
@@ -335,7 +367,7 @@ public class MarketWindowUI : MonoBehaviour
         }
     }
 
-    // --- 情報・チャート更新 ---
+    // --- 情報・拡大チャート更新 ---
 
     public void RefreshCurrentTab()
     {
@@ -358,29 +390,26 @@ public class MarketWindowUI : MonoBehaviour
         }
     }
 
-    private void RefreshChart()
+    private void RefreshDetailChart()
     {
-        Debug.Log("Refreshing chart...");
         if (priceChart == null || PriceHistoryManager.Instance == null) return;
-        Debug.Log($"priceChart!=null && PriceHistoryManager.Instance!=null");
         if (windowPanel == null || !windowPanel.activeSelf) return;
-        Debug.Log($"windowPanel!=null && windowPanel.activeSelf");
 
         IReadOnlyList<double> history = null;
         switch (_currentTab)
         {
             case MarketTab.Stock:
-                if (_selectedStockId >= 0) history = PriceHistoryManager.Instance.GetStockHistory(_selectedStockId);
+                if (_selectedStockId >= 0) history = PriceHistoryManager.Instance.GetStockHistory(_selectedStockId, _currentTimeframe);
                 break;
             case MarketTab.Resource:
-                history = PriceHistoryManager.Instance.GetResourceHistory(_selectedResource);
+                history = PriceHistoryManager.Instance.GetResourceHistory(_selectedResource, _currentTimeframe);
                 break;
             case MarketTab.BondAndLoan:
-                if (_selectedBondId >= 0) history = PriceHistoryManager.Instance.GetBondHistory(_selectedBondId);
+                if (_selectedBondId >= 0) history = PriceHistoryManager.Instance.GetBondHistory(_selectedBondId, _currentTimeframe);
                 break;
         }
 
-        priceChart.SetData(history);
+        priceChart.SetData(history, GetFixedSlotCount());
         bool hasData = history != null && history.Count > 0;
         if (chartMaxText != null) chartMaxText.text = hasData ? $"{priceChart.MaxValue:N2}" : "-";
         if (chartMinText != null) chartMinText.text = hasData ? $"{priceChart.MinValue:N2}" : "-";
@@ -402,7 +431,6 @@ public class MarketWindowUI : MonoBehaviour
 
         if (stockHoldingText != null)
         {
-            // ※ 保有数の取得APIが異なる場合は適宜調整してください
             stockHoldingText.text = $"発行済株式: {stock.IssuedShares:N0}";
         }
     }
@@ -437,7 +465,7 @@ public class MarketWindowUI : MonoBehaviour
     private void RefreshOptionInfo()
     {
         if (optionInfoText == null) return;
-        optionInfoText.text = "オプション・保険取引は現在準備中です。\nOptionAndInsuranceManager の公開APIに合わせてボタンを接続できます。";
+        optionInfoText.text = "オプション・保険取引は現在準備中です。";
     }
 
     // --- 取引ボタン用コールバック ---

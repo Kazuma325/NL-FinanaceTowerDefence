@@ -14,16 +14,17 @@ public class SimpleLineChartUI : MaskableGraphic
 
     private readonly List<double> _values = new List<double>();
 
+    private int _fixedSlotCount = 0;
+
     public double MinValue { get; private set; }
     public double MaxValue { get; private set; }
 
-    public void SetData(IReadOnlyList<double> history)
+    public void SetData(IReadOnlyList<double> history, int fixedSlotCount = 0)
     {
-        Debug.Log("SetData called");
         _values.Clear();
+        _fixedSlotCount = fixedSlotCount;
         if (history != null)
         {
-            Debug.Log($"History count: {history.Count}");
             for (int i = 0; i < history.Count; i++)
             {
                 _values.Add(history[i]);
@@ -32,7 +33,6 @@ public class SimpleLineChartUI : MaskableGraphic
 
         if (_values.Count > 0)
         {
-            Debug.Log($"Calculating Min and Max values from {_values.Count} data points.");
             MinValue = double.MaxValue;
             MaxValue = double.MinValue;
             for (int i = 0; i < _values.Count; i++)
@@ -70,10 +70,11 @@ public class SimpleLineChartUI : MaskableGraphic
         float paddingY = height * 0.08f;
         float usableHeight = Mathf.Max(1f, height - paddingY * 2f);
 
+        int divisor = _fixedSlotCount > 1 ? _fixedSlotCount - 1 : _values.Count - 1;
         Vector2[] points = new Vector2[_values.Count];
         for (int i = 0; i < _values.Count; i++)
         {
-            float tX = (float)i / (_values.Count - 1);
+            float tX = (float)i / divisor;
             float tY = isFlat ? 0.5f : (float)((_values[i] - MinValue) / range);
 
             float x = rect.xMin + tX * width;
