@@ -17,8 +17,13 @@ public class MarketChartCardUI : MonoBehaviour
     [SerializeField] private Color downColor = new Color(0.95f, 0.3f, 0.3f, 1f);
     [SerializeField] private Color flatColor = new Color(0.8f, 0.8f, 0.8f, 1f);
 
+    public string Symbol { get; private set; }
+    public double CurrentPrice { get; private set; }
+    public double ChangePercent { get; private set; }
+
     public void Setup(string symbol, Action onClick)
     {
+        Symbol = symbol;
         if (symbolText != null) symbolText.text = symbol;
         if (button != null)
         {
@@ -35,6 +40,8 @@ public class MarketChartCardUI : MonoBehaviour
         int displayWaveSpan,
         bool isLast30Mode)
     {
+        CurrentPrice = currentPrice;
+
         if (priceText != null) priceText.text = $"{currentPrice:N2}";
 
         if (changeText != null)
@@ -43,12 +50,14 @@ public class MarketChartCardUI : MonoBehaviour
             {
                 double diff = currentPrice - history[0].price;
                 double pct = (diff / history[0].price) * 100.0;
+                ChangePercent = pct;
                 string sign = diff > 0 ? "+" : "";
                 changeText.text = $"{sign}{pct:F2}%";
                 changeText.color = diff > 0 ? upColor : (diff < 0 ? downColor : flatColor);
             }
             else
             {
+                ChangePercent = 0.0;
                 changeText.text = "0.00%";
                 changeText.color = flatColor;
             }
