@@ -27,6 +27,8 @@ public class FacilityContextMenuUI : MonoBehaviour
 
     private Facility _currentFacility;
 
+    private bool _isSubscribed = false;
+
     private void Awake()
     {
         if (repairButton != null) repairButton.onClick.AddListener(OnClickRepair);
@@ -39,19 +41,38 @@ public class FacilityContextMenuUI : MonoBehaviour
 
     private void OnEnable()
     {
-        if (FacilitySelectionController.Instance != null)
-        {
-            FacilitySelectionController.Instance.OnFacilitySelected += Show;
-            FacilitySelectionController.Instance.OnSelectionCleared += Hide;
-        }
+        SubscribeEvents();
     }
 
     private void OnDisable()
     {
+        UnsubscribeEvents();
+    }
+
+    private void Start()
+    {
+        SubscribeEvents();
+    }
+
+    private void SubscribeEvents()
+    {
+        if (_isSubscribed) return;
+        if (FacilitySelectionController.Instance != null)
+        {
+            FacilitySelectionController.Instance.OnFacilitySelected += Show;
+            FacilitySelectionController.Instance.OnSelectionCleared += Hide;
+            _isSubscribed = true;
+        }
+    }
+
+    private void UnsubscribeEvents()
+    {
+        if (!_isSubscribed) return;
         if (FacilitySelectionController.Instance != null)
         {
             FacilitySelectionController.Instance.OnFacilitySelected -= Show;
             FacilitySelectionController.Instance.OnSelectionCleared -= Hide;
+            _isSubscribed = false;
         }
     }
 

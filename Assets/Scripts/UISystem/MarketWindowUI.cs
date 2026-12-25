@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using TMPro;
+using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -59,6 +60,9 @@ public class MarketWindowUI : MonoBehaviour
     [Header("Feedback")]
     [SerializeField] private TMP_Text messageText;
 
+    [Header("Context Menu Reference")]
+    [SerializeField] private FacilityContextMenuUI facilityContextMenu;
+
     private MarketTab _currentTab = MarketTab.Stock;
     private ChartTimeframe _currentTimeframe = ChartTimeframe.Last30;
 
@@ -70,7 +74,9 @@ public class MarketWindowUI : MonoBehaviour
     private readonly Dictionary<ResourceType, MarketChartCardUI> _resourceCards = new Dictionary<ResourceType, MarketChartCardUI>();
     private readonly Dictionary<int, MarketChartCardUI> _bondCards = new Dictionary<int, MarketChartCardUI>();
 
-    private bool _isSubscribed = false;
+    private bool _isMarketSubscribed = false;
+    private bool _isHistorySubscribed = false;
+    private bool _isFacilityContextMenuSubscribed = false;
 
     private void Awake()
     {
@@ -97,40 +103,43 @@ public class MarketWindowUI : MonoBehaviour
 
     private void SubscribeEvents()
     {
-        if (_isSubscribed) return;
-
-        bool subscribedAny = false;
-        if (MarketManager.Instance != null)
+        if (_isMarketSubscribed && _isHistorySubscribed && _isFacilityContextMenuSubscribed) return;
+        if (!_isMarketSubscribed && MarketManager.Instance != null)
         {
             MarketManager.Instance.OnMarketTick += HandleMarketTick;
-            subscribedAny = true;
+            _isMarketSubscribed = true;
         }
-        if (PriceHistoryManager.Instance != null)
+        if (!_isHistorySubscribed && PriceHistoryManager.Instance != null)
         {
             PriceHistoryManager.Instance.OnHistoryUpdated += HandleHistoryUpdated;
-            subscribedAny = true;
+            _isHistorySubscribed = true;
         }
-
-        if (subscribedAny)
+        if (!_isFacilityContextMenuSubscribed && facilityContextMenu != null)
         {
-            _isSubscribed = true;
+            facilityContextMenu.OnRequestOpenStock += OpenStockById;
+            _isFacilityContextMenuSubscribed = true;
         }
     }
 
     private void UnsubscribeEvents()
     {
-        if (!_isSubscribed) return;
+        if (!_isMarketSubscribed && !_isHistorySubscribed && !_isFacilityContextMenuSubscribed) return;
 
         if (MarketManager.Instance != null)
         {
             MarketManager.Instance.OnMarketTick -= HandleMarketTick;
+            _isMarketSubscribed = false;
         }
         if (PriceHistoryManager.Instance != null)
         {
             PriceHistoryManager.Instance.OnHistoryUpdated -= HandleHistoryUpdated;
+            _isHistorySubscribed = false;
         }
-
-        _isSubscribed = false;
+        if (facilityContextMenu != null)
+        {
+            facilityContextMenu.OnRequestOpenStock -= OpenStockById;
+            _isFacilityContextMenuSubscribed = false;
+        }
     }
 
     private void HandleMarketTick()
@@ -147,10 +156,41 @@ public class MarketWindowUI : MonoBehaviour
         RefreshDetailChart();
     }
 
-    private int GetFixedSlotCount()
+    private void GetChartParams(out int ticksPerWave, out int startWave, out int displayWaveSpan, out bool isLast30Mode)
     {
-        // Last30 の時だけ左端から30枠で固定描画し、それ以外は全幅に均等配置
-        return _currentTimeframe == ChartTimeframe.Last30 ? 30 : 0;
+        ticksPerWave = BattleManager.Instance != null
+            ? Mathf.Max(1, Mathf.RoundToInt(BattleManager.Instance.WaveDurationSeconds))
+            : 60;
+
+        int currentWave = GameManager.Instance != null ? GameManager.Instance.State.currentWave : 1;
+
+        switch (_currentTimeframe)
+        {
+            case ChartTimeframe.Last30:
+                startWave = currentWave;
+                displayWaveSpan = 1;
+                isLast30Mode = true;
+                break;
+
+            case ChartTimeframe.CurrentWave:
+                startWave = currentWave;
+                displayWaveSpan = 1;
+                isLast30Mode = false;
+                break;
+
+            case ChartTimeframe.Last3Waves:
+                startWave = Mathf.Max(1, currentWave - 2);
+                displayWaveSpan = 3;
+                isLast30Mode = false;
+                break;
+
+            case ChartTimeframe.All:
+            default:
+                startWave = 1;
+                displayWaveSpan = Mathf.Max(1, currentWave);
+                isLast30Mode = false;
+                break;
+        }
     }
 
     private void BindSliderAndInput(Slider slider, TMP_InputField input, bool isInteger)
@@ -322,7 +362,7 @@ public class MarketWindowUI : MonoBehaviour
     private void UpdateAllCards()
     {
         if (PriceHistoryManager.Instance == null) return;
-        int slots = GetFixedSlotCount();
+        GetChartParams(out int ticksPerWave, out int startWave, out int displayWaveSpan, out bool isLast30Mode);
 
         if (StockMarketManager.Instance != null)
         {
@@ -330,8 +370,8 @@ public class MarketWindowUI : MonoBehaviour
             {
                 if (StockMarketManager.Instance.Stocks.TryGetValue(kv.Key, out Stock s))
                 {
-                    var history = PriceHistoryManager.Instance.GetStockHistory(kv.Key, _currentTimeframe);
-                    kv.Value.UpdateView(s.CurrentPrice, history, slots);
+                    var history = PriceHistoryManager.Instance.GetStockHistoryPoints(kv.Key, _currentTimeframe);
+                    kv.Value.UpdateView(s.CurrentPrice, history, ticksPerWave, startWave, displayWaveSpan, isLast30Mode);
                 }
             }
         }
@@ -341,8 +381,8 @@ public class MarketWindowUI : MonoBehaviour
             foreach (var kv in _resourceCards)
             {
                 var state = EconomyManager.Instance.GetResourceState(kv.Key);
-                var history = PriceHistoryManager.Instance.GetResourceHistory(kv.Key, _currentTimeframe);
-                kv.Value.UpdateView(state.marketPrice, history, slots);
+                var history = PriceHistoryManager.Instance.GetResourceHistoryPoints(kv.Key, _currentTimeframe);
+                kv.Value.UpdateView(state.marketPrice, history, ticksPerWave, startWave, displayWaveSpan, isLast30Mode);
             }
         }
 
@@ -352,8 +392,8 @@ public class MarketWindowUI : MonoBehaviour
             {
                 if (BondAndLoanManager.Instance.Bonds.TryGetValue(kv.Key, out Bond b))
                 {
-                    var history = PriceHistoryManager.Instance.GetBondHistory(kv.Key, _currentTimeframe);
-                    kv.Value.UpdateView(b.CurrentPrice, history, slots);
+                    var history = PriceHistoryManager.Instance.GetBondHistoryPoints(kv.Key, _currentTimeframe);
+                    kv.Value.UpdateView(b.CurrentPrice, history, ticksPerWave, startWave, displayWaveSpan, isLast30Mode);
                 }
             }
         }
@@ -395,21 +435,25 @@ public class MarketWindowUI : MonoBehaviour
         if (priceChart == null || PriceHistoryManager.Instance == null) return;
         if (windowPanel == null || !windowPanel.activeSelf) return;
 
-        IReadOnlyList<double> history = null;
+        IReadOnlyList<PricePoint> history = null;
         switch (_currentTab)
         {
             case MarketTab.Stock:
-                if (_selectedStockId >= 0) history = PriceHistoryManager.Instance.GetStockHistory(_selectedStockId, _currentTimeframe);
+                if (_selectedStockId >= 0)
+                    history = PriceHistoryManager.Instance.GetStockHistoryPoints(_selectedStockId, _currentTimeframe);
                 break;
             case MarketTab.Resource:
-                history = PriceHistoryManager.Instance.GetResourceHistory(_selectedResource, _currentTimeframe);
+                history = PriceHistoryManager.Instance.GetResourceHistoryPoints(_selectedResource, _currentTimeframe);
                 break;
             case MarketTab.BondAndLoan:
-                if (_selectedBondId >= 0) history = PriceHistoryManager.Instance.GetBondHistory(_selectedBondId, _currentTimeframe);
+                if (_selectedBondId >= 0)
+                    history = PriceHistoryManager.Instance.GetBondHistoryPoints(_selectedBondId, _currentTimeframe);
                 break;
         }
 
-        priceChart.SetData(history, GetFixedSlotCount());
+        GetChartParams(out int ticksPerWave, out int startWave, out int displayWaveSpan, out bool isLast30Mode);
+        priceChart.SetWaveData(history, ticksPerWave, startWave, displayWaveSpan, isLast30Mode);
+
         bool hasData = history != null && history.Count > 0;
         if (chartMaxText != null) chartMaxText.text = hasData ? $"{priceChart.MaxValue:N2}" : "-";
         if (chartMinText != null) chartMinText.text = hasData ? $"{priceChart.MinValue:N2}" : "-";

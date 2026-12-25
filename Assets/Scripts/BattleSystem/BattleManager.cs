@@ -8,13 +8,15 @@ public class BattleManager : MonoBehaviour
     public static BattleManager Instance { get; private set; }
 
     [Header("Wave Settings (暫定)")]
-    [SerializeField] private float waveDurationSeconds = 60f;
+    [SerializeField] private int waveDurationSeconds = 60;
 
     public List<Facility> Facilities { get; private set; } = new List<Facility>();
     public List<Enemy> Enemies { get; private set; } = new List<Enemy>();
 
     public float RemainingTime { get; private set; }
     public bool IsBattleRunning { get; private set; }
+
+    public int WaveDurationSeconds => waveDurationSeconds;
 
     // 今後のMarket / Result / Settlement連動用イベント
     public event Action<Enemy, Facility> OnEnemyKilled;

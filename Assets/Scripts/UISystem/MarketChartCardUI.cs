@@ -27,16 +27,22 @@ public class MarketChartCardUI : MonoBehaviour
         }
     }
 
-    public void UpdateView(double currentPrice, IReadOnlyList<double> history, int fixedSlotCount)
+    public void UpdateView(
+        double currentPrice,
+        IReadOnlyList<PricePoint> history,
+        int ticksPerWave,
+        int startWave,
+        int displayWaveSpan,
+        bool isLast30Mode)
     {
         if (priceText != null) priceText.text = $"{currentPrice:N2}";
 
         if (changeText != null)
         {
-            if (history != null && history.Count >= 2 && history[0] > 1e-6)
+            if (history != null && history.Count >= 2 && history[0].price > 1e-6)
             {
-                double diff = currentPrice - history[0];
-                double pct = (diff / history[0]) * 100.0;
+                double diff = currentPrice - history[0].price;
+                double pct = (diff / history[0].price) * 100.0;
                 string sign = diff > 0 ? "+" : "";
                 changeText.text = $"{sign}{pct:F2}%";
                 changeText.color = diff > 0 ? upColor : (diff < 0 ? downColor : flatColor);
@@ -50,7 +56,7 @@ public class MarketChartCardUI : MonoBehaviour
 
         if (miniChart != null)
         {
-            miniChart.SetData(history, fixedSlotCount);
+            miniChart.SetWaveData(history, ticksPerWave, startWave, displayWaveSpan, isLast30Mode);
         }
     }
 }

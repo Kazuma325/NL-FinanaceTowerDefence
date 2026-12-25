@@ -140,6 +140,29 @@ public class EconomyManager : MonoBehaviour
 
         // 3. BattleManagerに登録（Strategy / Battle 両フェーズ対応）
         BattleManager.Instance.RegisterFacility(facility);
+
+        // 4. 建設した施設の株式を市場に自動上場
+        if (StockMarketManager.Instance != null && facility.Type != FacilityType.Base)
+        {
+            if (StockMarketManager.Instance.GetStockByFacilityId(facility.Id) == null)
+            {
+                int stockId = GameManager.Instance.State.IssueNextId();
+                string prefix = facility.Type.ToString().Substring(0, Mathf.Min(3, facility.Type.ToString().Length)).ToUpper();
+                string symbol = $"{prefix}-{facility.Id}";
+                double initialPrice = Math.Max(10.0, cashCost);
+
+                var facilityStock = new Stock(
+                    stockId,
+                    symbol,
+                    StockKind.Facility, // ※ StockKind に Facility 等がある場合はそちらに変更
+                    initialPrice,
+                    1000,
+                    facility.Id
+                );
+                StockMarketManager.Instance.RegisterStock(facilityStock);
+            }
+        }
+
         return true;
     }
 

@@ -132,6 +132,5 @@ public class WaveManager : MonoBehaviour
         );
 
         BattleManager.Instance.SpawnEnemy(enemy);
-        Debug.Log($"Spawned Enemy ID: {id}, Category: {category}, Domain: {domain}, HP: {enemy.Hp}, Damage: {enemy.AttackDamage}, Speed: {enemy.MoveSpeed}");
     }
 }

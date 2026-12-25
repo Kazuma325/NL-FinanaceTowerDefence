@@ -14,11 +14,13 @@ public enum ChartTimeframe
 public struct PricePoint
 {
     public int wave;
+    public int tickInWave; //0始まり
     public double price;
 
-    public PricePoint(int wave, double price)
+    public PricePoint(int wave, int tickInWave, double price)
     {
         this.wave = wave;
+        this.tickInWave = tickInWave;
         this.price = price;
     }
 }
@@ -33,6 +35,9 @@ public class PriceHistoryManager : MonoBehaviour
     private readonly Dictionary<int, List<PricePoint>> _stockHistory = new Dictionary<int, List<PricePoint>>();
     private readonly Dictionary<ResourceType, List<PricePoint>> _resourceHistory = new Dictionary<ResourceType, List<PricePoint>>();
     private readonly Dictionary<int, List<PricePoint>> _bondHistory = new Dictionary<int, List<PricePoint>>();
+
+    private int _lastRecordedWave = -1;
+    private int _currentTickInWave = 0;
 
     private bool _isSubscribed = false;
 
@@ -87,11 +92,18 @@ public class PriceHistoryManager : MonoBehaviour
     {
         int wave = GameManager.Instance != null ? GameManager.Instance.State.currentWave : 1;
 
+        // Waveが切り替わったらWave内Tickをリセット
+        if (wave != _lastRecordedWave)
+        {
+            _lastRecordedWave = wave;
+            _currentTickInWave = 0;
+        }
+
         if (StockMarketManager.Instance != null)
         {
             foreach (var kv in StockMarketManager.Instance.Stocks)
             {
-                Append(_stockHistory, kv.Key, new PricePoint(wave, kv.Value.CurrentPrice));
+                Append(_stockHistory, kv.Key, new PricePoint(wave, _currentTickInWave, kv.Value.CurrentPrice));
             }
         }
 
@@ -100,7 +112,7 @@ public class PriceHistoryManager : MonoBehaviour
             foreach (ResourceType type in Enum.GetValues(typeof(ResourceType)))
             {
                 double price = EconomyManager.Instance.GetResourceState(type).marketPrice;
-                Append(_resourceHistory, type, new PricePoint(wave, price));
+                Append(_resourceHistory, type, new PricePoint(wave, _currentTickInWave, price));
             }
         }
 
@@ -108,10 +120,11 @@ public class PriceHistoryManager : MonoBehaviour
         {
             foreach (var kv in BondAndLoanManager.Instance.Bonds)
             {
-                Append(_bondHistory, kv.Key, new PricePoint(wave, kv.Value.CurrentPrice));
+                Append(_bondHistory, kv.Key, new PricePoint(wave, _currentTickInWave, kv.Value.CurrentPrice));
             }
         }
 
+        _currentTickInWave++;
         OnHistoryUpdated?.Invoke();
     }
 
@@ -132,24 +145,24 @@ public class PriceHistoryManager : MonoBehaviour
 
     // --- 期間フィルタ付き取得API ---
 
-    public List<double> GetStockHistory(int stockId, ChartTimeframe timeframe)
+    public List<PricePoint> GetStockHistoryPoints(int stockId, ChartTimeframe timeframe)
     {
         return FilterByTimeframe(_stockHistory.TryGetValue(stockId, out var list) ? list : null, timeframe);
     }
 
-    public List<double> GetResourceHistory(ResourceType type, ChartTimeframe timeframe)
+    public List<PricePoint> GetResourceHistoryPoints(ResourceType type, ChartTimeframe timeframe)
     {
         return FilterByTimeframe(_resourceHistory.TryGetValue(type, out var list) ? list : null, timeframe);
     }
 
-    public List<double> GetBondHistory(int bondId, ChartTimeframe timeframe)
+    public List<PricePoint> GetBondHistoryPoints(int bondId, ChartTimeframe timeframe)
     {
         return FilterByTimeframe(_bondHistory.TryGetValue(bondId, out var list) ? list : null, timeframe);
     }
 
-    private List<double> FilterByTimeframe(List<PricePoint> source, ChartTimeframe timeframe)
+    private List<PricePoint> FilterByTimeframe(List<PricePoint> source, ChartTimeframe timeframe)
     {
-        var result = new List<double>();
+        var result = new List<PricePoint>();
         if (source == null || source.Count == 0) return result;
 
         int currentWave = GameManager.Instance != null ? GameManager.Instance.State.currentWave : 1;
@@ -158,13 +171,13 @@ public class PriceHistoryManager : MonoBehaviour
         {
             case ChartTimeframe.Last30:
                 int start = Mathf.Max(0, source.Count - 30);
-                for (int i = start; i < source.Count; i++) result.Add(source[i].price);
+                for (int i = start; i < source.Count; i++) result.Add(source[i]);
                 break;
 
             case ChartTimeframe.CurrentWave:
                 for (int i = 0; i < source.Count; i++)
                 {
-                    if (source[i].wave == currentWave) result.Add(source[i].price);
+                    if (source[i].wave == currentWave) result.Add(source[i]);
                 }
                 break;
 
@@ -172,13 +185,13 @@ public class PriceHistoryManager : MonoBehaviour
                 int minWave = Mathf.Max(1, currentWave - 2); // 例: Wave3なら 1,2,3
                 for (int i = 0; i < source.Count; i++)
                 {
-                    if (source[i].wave >= minWave) result.Add(source[i].price);
+                    if (source[i].wave >= minWave) result.Add(source[i]);
                 }
                 break;
 
             case ChartTimeframe.All:
             default:
-                for (int i = 0; i < source.Count; i++) result.Add(source[i].price);
+                for (int i = 0; i < source.Count; i++) result.Add(source[i]);
                 break;
         }
 
