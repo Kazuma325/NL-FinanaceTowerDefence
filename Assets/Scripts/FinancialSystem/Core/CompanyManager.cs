@@ -12,6 +12,7 @@ public class CompanyManager : MonoBehaviour
 
     private readonly Dictionary<string, Company> _companies = new Dictionary<string, Company>();
     private readonly Dictionary<int, string> _facilityToCompany = new Dictionary<int, string>();
+    private readonly Dictionary<string, int> _companyHeadquarters = new Dictionary<string, int>();
     private bool _isSubscribed = false;
 
     public IReadOnlyDictionary<string, Company> Companies => _companies;
@@ -49,8 +50,8 @@ public class CompanyManager : MonoBehaviour
         if (BattleManager.Instance != null)
         {
             BattleManager.Instance.OnFacilityDestroyed += HandleFacilityDestroyed;
+            _isSubscribed = true;
         }
-        _isSubscribed = true;
     }
 
     private void UnsubscribeEvents()
@@ -85,6 +86,46 @@ public class CompanyManager : MonoBehaviour
         _facilityToCompany[facilityId] = companyId;
     }
 
+    // ★ 追加：本社を登録する
+    public void RegisterHeadquarters(string companyId, int facilityId)
+    {
+        if (string.IsNullOrEmpty(companyId)) return;
+
+        // ★ もし会社がまだ _companies に未登録なら自動登録する
+        if (!_companies.TryGetValue(companyId, out Company company))
+        {
+            company = new Company(companyId, companyId, CompanyType.Manufacturer);
+            RegisterCompany(company);
+        }
+
+        _companyHeadquarters[companyId] = facilityId;
+        LinkFacilityToCompany(facilityId, companyId);
+
+        if (BondAndLoanManager.Instance != null)
+        {
+            BondAndLoanManager.Instance.IssueCompanyBond(company);
+            Debug.Log($"Issued bond for company {companyId} upon registering headquarters at facility {facilityId}");
+        }
+
+        OnCompanyUpdated?.Invoke(company);
+        Debug.Log($"Registered headquarters for company {companyId} at facility {facilityId}");
+    }
+
+    // ★ 追加：その会社の本社が現在マップ上に存在（生存）しているか
+    public bool HasHeadquarters(string companyId)
+    {
+        if (string.IsNullOrEmpty(companyId)) return false;
+        if (!_companyHeadquarters.TryGetValue(companyId, out int hqId)) return false;
+
+        if (BattleManager.Instance == null) return false;
+        for (int i = 0; i < BattleManager.Instance.Facilities.Count; i++)
+        {
+            var f = BattleManager.Instance.Facilities[i];
+            if (f.Id == hqId && f.IsAlive) return true;
+        }
+        return false;
+    }
+
     private void HandleFacilityDestroyed(Facility facility)
     {
         if (facility == null) return;
@@ -92,6 +133,10 @@ public class CompanyManager : MonoBehaviour
         if (!_companies.TryGetValue(companyId, out Company company)) return;
 
         _facilityToCompany.Remove(facility.Id);
+        if (_companyHeadquarters.TryGetValue(companyId, out int hqId) && hqId == facility.Id)
+        {
+            _companyHeadquarters.Remove(companyId);
+        }
         company.MarkFacilityDestroyed(facility.Id);
 
         // 企業への影響：信用スプレッドが上昇し、株価が少し下がる（0にはならない）

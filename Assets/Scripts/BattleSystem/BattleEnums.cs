@@ -3,7 +3,8 @@ public enum FacilityType
     Base,     // 中央基地
     Defense,  // 防衛施設
     Wall,     // 壁
-    Producer  // 生産施設
+    Producer,  // 生産施設
+    Headquarters // 本部施設
 }
 
 public enum EnemyTargetCategory

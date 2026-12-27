@@ -34,6 +34,12 @@ public class TradeWindowUI : MonoBehaviour
     [SerializeField] private Slider stockQtySlider;
     [SerializeField] private TMP_InputField stockLeverageInput;
 
+    [Header("Stock Margin UI (トグル連動)")]
+    [SerializeField] private Toggle stockMarginToggle;          // 信用取引トグル
+    [SerializeField] private GameObject stockLeveragePanel;     // 倍率スライダー等を入れた親オブジェクト（トグルOFFで非表示）
+    [SerializeField] private Slider stockLeverageSlider;        // 信用倍率スライダー（例: Min=1, Max=5）
+    [SerializeField] private TMP_Text stockEstimateText;        // 取引金額 / 必要証拠金の表示
+
     [Header("Resource UI")]
     [SerializeField] private TMP_Text resourceInfoText;
     [SerializeField] private TMP_InputField resourceQtyInput;
@@ -57,6 +63,8 @@ public class TradeWindowUI : MonoBehaviour
     private ResourceType _selectedResource = ResourceType.Wood;
     private int _selectedBondId = -1;
 
+    private bool IsMarginMode => stockMarginToggle != null && stockMarginToggle.isOn;
+
     private bool _isMarketSubscribed = false;
     private bool _isHistorySubscribed = false;
     private bool _isContextMenuSubscribed = false;
@@ -64,8 +72,25 @@ public class TradeWindowUI : MonoBehaviour
     private void Awake()
     {
         BindSliderAndInput(stockQtySlider, stockQtyInput, isInteger: true);
+        BindSliderAndInput(stockLeverageSlider, stockLeverageInput, isInteger: false);
         BindSliderAndInput(resourceQtySlider, resourceQtyInput, isInteger: false);
         BindSliderAndInput(bondQtySlider, bondQtyInput, isInteger: true);
+
+        if (stockQtyInput != null) stockQtyInput.onValueChanged.AddListener(_ => UpdateStockEstimate());
+
+        if (stockQtySlider != null) stockQtySlider.onValueChanged.AddListener(_ => UpdateStockEstimate());
+
+        if (stockMarginToggle != null) stockMarginToggle.onValueChanged.AddListener(_ => { UpdateStockMarginUI(); UpdateStockEstimate(); });
+
+        if (stockLeverageSlider != null) stockLeverageSlider.onValueChanged.AddListener(_ => { UpdateStockMarginUI(); UpdateStockEstimate(); });
+
+        if (resourceQtyInput != null) resourceQtyInput.onValueChanged.AddListener(_ => UpdateStockEstimate());
+
+        if (resourceQtySlider != null) resourceQtySlider.onValueChanged.AddListener(_ => UpdateStockEstimate());
+
+        if (bondQtyInput != null) bondQtyInput.onValueChanged.AddListener(_ => UpdateStockEstimate());
+
+        if (bondQtySlider != null) bondQtySlider.onValueChanged.AddListener(_ => UpdateStockEstimate());
     }
 
     private void Start()
@@ -85,6 +110,7 @@ public class TradeWindowUI : MonoBehaviour
 
     private void SubscribeEvents()
     {
+        if (_isMarketSubscribed && _isHistorySubscribed && _isContextMenuSubscribed) return;
         if (!_isMarketSubscribed && MarketManager.Instance != null)
         {
             MarketManager.Instance.OnMarketTick += HandleMarketTick;
@@ -107,20 +133,20 @@ public class TradeWindowUI : MonoBehaviour
         if (_isMarketSubscribed && MarketManager.Instance != null)
         {
             MarketManager.Instance.OnMarketTick -= HandleMarketTick;
+            _isMarketSubscribed = false;
         }
-        _isMarketSubscribed = false;
 
         if (_isHistorySubscribed && PriceHistoryManager.Instance != null)
         {
             PriceHistoryManager.Instance.OnHistoryUpdated -= HandleHistoryUpdated;
+            _isHistorySubscribed = false;
         }
-        _isHistorySubscribed = false;
 
         if (_isContextMenuSubscribed && facilityContextMenu != null)
         {
             facilityContextMenu.OnRequestOpenStock -= OpenStock;
+            _isContextMenuSubscribed = false;
         }
-        _isContextMenuSubscribed = false;
     }
 
     private void HandleMarketTick()
@@ -208,6 +234,7 @@ public class TradeWindowUI : MonoBehaviour
             if (titleText != null) titleText.text = "-";
             if (priceText != null) priceText.text = "-";
             if (stockInfoText != null) stockInfoText.text = "銘柄が見つかりません";
+            if (stockEstimateText != null) stockEstimateText.text = "";
             return;
         }
 
@@ -215,10 +242,10 @@ public class TradeWindowUI : MonoBehaviour
         if (priceText != null) priceText.text = $"{stock.CurrentPrice:N2}";
 
         string status = stock.IsTradable ? "取引可能" : "破壊済み（取引不可）";
-        if (stockInfoText != null)
-            stockInfoText.text = $"状態: {status}";
-        if (stockHoldingText != null)
-            stockHoldingText.text = $"発行済株式: {stock.IssuedShares:N0}";
+        if (stockInfoText != null) stockInfoText.text = $"状態: {status}";
+        if (stockHoldingText != null) stockHoldingText.text = $"発行済株式: {stock.IssuedShares:N0}";
+
+        UpdateStockMarginUI();
     }
 
     private bool _stockExists(int id, out Stock stock)
@@ -317,30 +344,82 @@ public class TradeWindowUI : MonoBehaviour
         }
     }
 
+    private double GetSelectedLeverage()
+    {
+        if (stockLeverageSlider == null) return 2.0;
+        return Mathf.Max(1f, stockLeverageSlider.value);
+    }
+
+    private void UpdateStockMarginUI()
+    {
+        if (stockLeveragePanel != null)
+            stockLeveragePanel.SetActive(IsMarginMode);
+
+        UpdateStockEstimate();
+    }
+
+    private void UpdateStockEstimate()
+    {
+        if (stockEstimateText == null) return;
+
+        if (StockMarketManager.Instance == null || !_stockExists(_selectedStockId, out Stock stock))
+        {
+            stockEstimateText.text = "";
+            return;
+        }
+
+        int qty = TryParseInt(stockQtyInput, out int parsed) ? parsed : 0;
+        double totalAmount = stock.CurrentPrice * qty;
+
+        if (IsMarginMode)
+        {
+            double leverage = GetSelectedLeverage();
+            double requiredMargin = totalAmount / leverage;
+            stockEstimateText.text = $"取引金額: {totalAmount:N2}\n必要証拠金: {requiredMargin:N2} ({leverage:F1}x)";
+        }
+        else
+        {
+            stockEstimateText.text = $"取引金額: {totalAmount:N2}";
+        }
+    }
+
     // --- 取引ボタン用コールバック ---
 
-    public void OnClickBuySpotStock()
+    // 株式の「買う」ボタン用（トグルONなら信用買い、OFFなら現物買い）
+    public void OnClickStockBuy()
     {
         if (StockMarketManager.Instance == null || !TryParseInt(stockQtyInput, out int qty)) return;
-        bool ok = StockMarketManager.Instance.BuySpot(_selectedStockId, qty);
-        SetMessage(ok ? "現物買いを実行しました。" : "現物買いに失敗しました。");
+
+        if (IsMarginMode)
+        {
+            double lev = GetSelectedLeverage();
+            bool ok = StockMarketManager.Instance.OpenMarginLong(_selectedStockId, qty, lev);
+            SetMessage(ok ? $"信用買い建玉を作成しました ({lev:F1}x)。" : "信用買いに失敗しました。");
+        }
+        else
+        {
+            bool ok = StockMarketManager.Instance.BuySpot(_selectedStockId, qty);
+            SetMessage(ok ? "現物買いを実行しました。" : "現物買いに失敗しました。");
+        }
         RefreshStockInfo();
     }
 
-    public void OnClickOpenMarginLong()
+    // 株式の「売る」ボタン用（トグルONなら空売り、OFFなら現物売り）
+    public void OnClickStockSell()
     {
         if (StockMarketManager.Instance == null || !TryParseInt(stockQtyInput, out int qty)) return;
-        double lev = TryParseDouble(stockLeverageInput, out double l) ? l : 2.0;
-        bool ok = StockMarketManager.Instance.OpenMarginLong(_selectedStockId, qty, lev);
-        SetMessage(ok ? "信用買い建玉を作成しました。" : "信用買いに失敗しました。");
-        RefreshStockInfo();
-    }
 
-    public void OnClickOpenShort()
-    {
-        if (StockMarketManager.Instance == null || !TryParseInt(stockQtyInput, out int qty)) return;
-        bool ok = StockMarketManager.Instance.OpenShort(_selectedStockId, qty);
-        SetMessage(ok ? "空売り建玉を作成しました。" : "空売りに失敗しました。");
+        if (IsMarginMode)
+        {
+            double lev = GetSelectedLeverage();
+            bool ok = StockMarketManager.Instance.OpenShort(_selectedStockId, qty, lev);
+            SetMessage(ok ? "空売り建玉を作成しました。" : "空売りに失敗しました。");
+        }
+        else
+        {
+            bool ok = StockMarketManager.Instance.SellSpotByStockId(_selectedStockId, qty);
+            SetMessage(ok ? "現物売りを実行しました。" : "現物売りに失敗しました。");
+        }
         RefreshStockInfo();
     }
 

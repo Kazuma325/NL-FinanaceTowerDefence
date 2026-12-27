@@ -170,6 +170,12 @@ public class MarketWindowUI : MonoBehaviour
     public void CloseWindow()
     {
         if (windowPanel != null) windowPanel.SetActive(false);
+
+        // ×ボタンなどで直接閉じられた場合、モードバーが Market のままなら Default に戻す
+        if (ModeBarUI.Instance != null && ModeBarUI.Instance.CurrentMode == UIMode.Market)
+        {
+            ModeBarUI.Instance.SetMode(UIMode.Default);
+        }
     }
 
     public void SwitchTab(int tabIndex)
@@ -302,8 +308,9 @@ public class MarketWindowUI : MonoBehaviour
 
     private void BuildBondCards()
     {
+        Debug.Log("Building bond cards...");
         if (bondListContainer == null || chartCardPrefab == null || BondAndLoanManager.Instance == null) return;
-
+        Debug.Log($"Building bond cards. Bond count: {BondAndLoanManager.Instance.Bonds.Count}");
         ClearContainer(bondListContainer);
         _bondCards.Clear();
 

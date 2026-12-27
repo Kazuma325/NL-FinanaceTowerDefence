@@ -10,6 +10,48 @@ public interface IBondPriceCalculator
     double CalculatePerpetualBondPrice(double faceValue, double couponRate, double discountRate);
 }
 
+// ★ 追加：FinanceNative（C++ DLL）を使用する計算クラス
+public class FinanceLibBondPriceCalculator : IBondPriceCalculator
+{
+    public double CalculateFixedMaturityBondPrice(double faceValue, double couponRate, double discountRate, int remainingWaves)
+    {
+        double r = Math.Max(0.001, discountRate);
+        ulong periods = (ulong)Math.Max(1, remainingWaves);
+
+        var err = FinanceNative.CalculateBondPrice(
+            faceValue,
+            couponRate,
+            r,
+            periods,
+            paymentsPerYear: 1, // 1 Wave = 1 期間として扱う
+            out double result);
+
+        if (err == FinanceErrorCode.Success && !double.IsNaN(result) && !double.IsInfinity(result))
+        {
+            return result;
+        }
+
+        // 万が一エラーが出た場合のフォールバック
+        return new FallbackBondPriceCalculator().CalculateFixedMaturityBondPrice(faceValue, couponRate, discountRate, remainingWaves);
+    }
+
+    public double CalculatePerpetualBondPrice(double faceValue, double couponRate, double discountRate)
+    {
+        double r = Math.Max(0.001, discountRate);
+
+        // 永久債は FinanceNative の永久年金現在価値を使用
+        double annualCoupon = faceValue * couponRate;
+        var err = FinanceNative.CalculatePerpetuityPresentValue(annualCoupon, r, out double result);
+
+        if (err == FinanceErrorCode.Success && !double.IsNaN(result) && !double.IsInfinity(result))
+        {
+            return result;
+        }
+
+        return new FallbackBondPriceCalculator().CalculatePerpetualBondPrice(faceValue, couponRate, discountRate);
+    }
+}
+
 // DLL接続前の暫定C#フォールバック（割引率が正になるようガード）
 public class FallbackBondPriceCalculator : IBondPriceCalculator
 {
@@ -43,6 +85,11 @@ public class BondAndLoanManager : MonoBehaviour
     [SerializeField] private double loanSpreadOverGov = 0.05;  // ローン金利上乗せ（仮）
     [SerializeField] private double baseLoanLimitPerWave = 500.0;
 
+    [Header("Company Bond Default Settings")]
+    [SerializeField] private double defaultCompanyBondFaceValue = 1000.0;
+    [SerializeField] private double defaultCompanyBondCouponRate = 0.05; // 5%
+    [SerializeField] private int defaultCompanyBondMaturityWaves = 5;    // 5ウェーブ満期
+
     private readonly Dictionary<int, Bond> _bonds = new Dictionary<int, Bond>();
     private readonly Dictionary<int, BondHolding> _holdings = new Dictionary<int, BondHolding>();
     private readonly List<LoanContract> _activeLoans = new List<LoanContract>();
@@ -64,15 +111,45 @@ public class BondAndLoanManager : MonoBehaviour
             return;
         }
         Instance = this;
+
+        // ★ FinanceNative を使用するように設定
+        PriceCalculator = new FinanceLibBondPriceCalculator();
     }
 
     // --- 債券登録・価格更新 ---
 
     public Bond RegisterBond(Bond bond)
     {
+        Debug.Assert(bond != null, "Bond cannot be null when registering.");
         if (bond == null) return null;
+        Debug.Assert(!_bonds.ContainsKey(bond.Id), $"Bond with ID {bond.Id} is already registered.");
         _bonds[bond.Id] = bond;
         OnBondUpdated?.Invoke(bond.Id);
+        return bond;
+    }
+
+    // 本社建設時などに呼び出して、その会社の社債を市場へ登録する
+    public Bond IssueCompanyBond(Company company)
+    {
+        if (company == null || GameManager.Instance == null) return null;
+
+        int bondId = GameManager.Instance.State.IssueNextId();
+        int currentWave = GameManager.Instance.State.currentWave;
+        string bondSymbol = $"{company.CompanyId}-BOND";
+
+        var bond = new Bond(
+            bondId,
+            bondSymbol,
+            BondIssuerType.Manufacturer,
+            -1, // 必要に応じて会社の数値IDなどを紐づけ
+            BondType.FixedMaturity,
+            defaultCompanyBondFaceValue,
+            defaultCompanyBondCouponRate,
+            currentWave + defaultCompanyBondMaturityWaves
+        );
+
+        RegisterBond(bond);
+        UpdateBondPrice(bondId, company.CreditSpread, currentWave);
         return bond;
     }
 

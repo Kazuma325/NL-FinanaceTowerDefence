@@ -16,6 +16,8 @@ public class FacilityPlacementController : MonoBehaviour
     [SerializeField] private Color invalidColor = new Color(1f, 0f, 0f, 0.5f);
 
     public bool IsPlacing { get; private set; }
+    public bool IsMoving { get; private set; } // ★ 移動モード中かどうか（掴んでいる施設があるか）
+    private Facility _movingFacility; // ★ 移動モードで掴んでいる施設
 
     private FacilityType _selectedType;
     private UnitDomain _selectedDomain = UnitDomain.Ground;
@@ -26,6 +28,8 @@ public class FacilityPlacementController : MonoBehaviour
     private float _selectedInterval = 1f;
     private float _selectedAoeRadius = 0f;
     private Vector2Int _selectedGridSize = Vector2Int.one;
+    private string _selectedCompanyId;
+    private bool _selectedIsHeadquarters;
 
     private double _selectedCashCost;
     private Dictionary<ResourceType, float> _selectedResourceCosts;
@@ -63,6 +67,9 @@ public class FacilityPlacementController : MonoBehaviour
         float aoeRadius = 0f,
         Vector2Int? gridSize = null)
     {
+        IsMoving = false;
+        _movingFacility = null;
+
         _selectedType = type;
         _selectedCashCost = cashCost;
         _selectedResourceCosts = resourceCosts;
@@ -84,6 +91,28 @@ public class FacilityPlacementController : MonoBehaviour
         }
     }
 
+    public void EnterPlacementMode(FacilityData data, string companyId = null, bool isHeadquarters = false)
+    {
+        if (data == null) return;
+
+        _selectedCompanyId = companyId;
+        _selectedIsHeadquarters = isHeadquarters;
+
+        EnterPlacementMode(
+            data.facilityType,
+            data.cashCost,
+            data.BuildResourceCostDictionary(),
+            data.domain,
+            data.attackTargetDomain,
+            data.maxHp,
+            data.range,
+            data.attackDamage,
+            data.attackInterval,
+            data.aoeRadius,
+            data.gridSize
+        );
+    }
+
     public void EnterPlacementMode(FacilityData data)
     {
         if (data == null) return;
@@ -103,9 +132,30 @@ public class FacilityPlacementController : MonoBehaviour
         );
     }
 
+    // ★ 移動モード開始（FacilitySelectionController から呼ぶ）
+    public void EnterMoveMode(Facility facility)
+    {
+        if (facility == null || !facility.IsAlive) return;
+
+        _movingFacility = facility;
+        // もし Facility に GridSize / Size があればそれを使用（なければ Vector2Int.one）
+        _selectedGridSize = facility.GridSize;
+
+        IsPlacing = true;
+        IsMoving = true;
+
+        if (placementGhost != null)
+        {
+            placementGhost.transform.localScale = new Vector3(_selectedGridSize.x, _selectedGridSize.y, 1f);
+            placementGhost.SetActive(true);
+        }
+    }
+
     public void CancelPlacementMode()
     {
         IsPlacing = false;
+        IsMoving = false;
+        _movingFacility = null;
         if (placementGhost != null) placementGhost.SetActive(false);
     }
 
@@ -157,10 +207,17 @@ public class FacilityPlacementController : MonoBehaviour
         // UI上のクリックであればマップ配置しない
         bool isOverUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
 
-        // 左クリックで配置実行
+        // 左クリックで配置 or 移動実行
         if (mouse.leftButton.wasPressedThisFrame && !isOverUi && canPlace)
         {
-            TryPlaceAt(snapWorldPos);
+            if (IsMoving)
+            {
+                TryMoveTo(originCell, snapWorldPos);
+            }
+            else
+            {
+                TryPlaceAt(snapWorldPos);
+            }
         }
     }
 
@@ -191,12 +248,50 @@ public class FacilityPlacementController : MonoBehaviour
 
         if (constructed)
         {
-            // 連続配置したくない場合はここで CancelPlacementMode(); を呼ぶ
-            Debug.Log($"施設を配置しました: {_selectedType} (ID:{id}) at {worldPos}");
+            if (!string.IsNullOrEmpty(_selectedCompanyId) && CompanyManager.Instance != null)
+            {
+                if (_selectedIsHeadquarters)
+                {
+                    CompanyManager.Instance.RegisterHeadquarters(_selectedCompanyId, id);
+                }
+                else
+                {
+                    CompanyManager.Instance.LinkFacilityToCompany(id, _selectedCompanyId);
+                }
+            }
         }
         else
         {
             Debug.LogWarning("資金または資源が不足しているため配置できません。");
         }
+    }
+
+    private void TryMoveTo(Vector2Int newOriginCell, Vector2 snapWorldPos)
+    {
+        if (_movingFacility == null || !_movingFacility.IsAlive || MapGridManager.Instance == null)
+        {
+            CancelPlacementMode();
+            return;
+        }
+
+        // 1. 古い占有セルを解放
+        MapGridManager.Instance.ReleaseByFacilityId(_movingFacility.Id);
+
+        // 2. 新しいセルを占有登録
+        if (!MapGridManager.Instance.TryOccupyCells(newOriginCell, _selectedGridSize, _movingFacility.Id))
+        {
+            // 万が一失敗したら元のセルに戻す
+            Vector2Int oldCell = MapGridManager.Instance.WorldToCell(_movingFacility.Position);
+            MapGridManager.Instance.TryOccupyCells(oldCell, _selectedGridSize, _movingFacility.Id);
+            return;
+        }
+
+        // 3. 座標を更新
+        _movingFacility.Position = new Vector2(snapWorldPos.x, snapWorldPos.y);
+
+        Debug.Log($"施設を移動しました: {_movingFacility.Id} -> {newOriginCell}");
+
+        // 移動完了したらゴーストを消して終了（連続して別の建物を移動したい場合は _movingFacility = null; だけ残す）
+        CancelPlacementMode();
     }
 }

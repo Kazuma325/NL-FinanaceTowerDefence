@@ -91,6 +91,7 @@ public class GameBootstrap : MonoBehaviour
             int bondId = GameManager.Instance != null ? GameManager.Instance.State.IssueNextId() : 2001;
             var govBond = new Bond(bondId, "GOV-3Y", BondIssuerType.Government, -1, BondType.FixedMaturity, 1000.0, 0.03, 5);
             BondAndLoanManager.Instance.RegisterBond(govBond);
+            Debug.Log("[GameBootstrap] サンプル市場データを作成しました。株式と債券が登録されました。");
         }
     }
 

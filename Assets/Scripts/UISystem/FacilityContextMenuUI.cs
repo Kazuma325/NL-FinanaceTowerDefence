@@ -22,6 +22,13 @@ public class FacilityContextMenuUI : MonoBehaviour
     [Header("Settings (暫定)")]
     [SerializeField] private double repairCostPerHp = 1.0;
 
+    [Header("Positioning (Screen Space - Overlay)")]
+    [SerializeField] private Vector3 worldOffset = new Vector3(0f, 1.5f, 0f); // 建物の少し上に出すためのオフセット
+    [SerializeField] private Vector2 screenPadding = new Vector2(16f, 16f);   // 画面端からの余白（ピクセル）
+
+    private RectTransform _menuRect;
+    private Camera _mainCamera;
+
     // 取引ウィンドウ側が購読して該当銘柄を開くためのイベント
     public event Action<int> OnRequestOpenStock;
 
@@ -31,6 +38,9 @@ public class FacilityContextMenuUI : MonoBehaviour
 
     private void Awake()
     {
+        if (menuPanel != null) _menuRect = menuPanel.GetComponent<RectTransform>();
+
+        _mainCamera = Camera.main;
         if (repairButton != null) repairButton.onClick.AddListener(OnClickRepair);
         if (removeButton != null) removeButton.onClick.AddListener(OnClickRemove);
         if (openStockButton != null) openStockButton.onClick.AddListener(OnClickOpenStock);
@@ -86,6 +96,7 @@ public class FacilityContextMenuUI : MonoBehaviour
                 return;
             }
             RefreshTexts();
+            UpdateMenuPosition();
         }
     }
 
@@ -94,6 +105,7 @@ public class FacilityContextMenuUI : MonoBehaviour
         _currentFacility = facility;
         if (menuPanel != null) menuPanel.SetActive(true);
         RefreshTexts();
+        UpdateMenuPosition();
     }
 
     public void Hide()
@@ -123,6 +135,35 @@ public class FacilityContextMenuUI : MonoBehaviour
             Stock stock = StockMarketManager.Instance.GetStockByFacilityId(_currentFacility.Id);
             openStockButton.interactable = stock != null;
         }
+    }
+
+    private void UpdateMenuPosition()
+    {
+        if (_currentFacility == null || _menuRect == null) return;
+        if (_mainCamera == null) _mainCamera = Camera.main;
+        if (_mainCamera == null) return;
+
+        // 施設のワールド座標 + 上方向オフセットをスクリーン座標へ変換
+        Vector3 worldPos = new Vector3(_currentFacility.Position.x, _currentFacility.Position.y, 0f) + worldOffset;
+        Vector3 screenPos = _mainCamera.WorldToScreenPoint(worldPos);
+
+        // カメラの後ろにある場合は非表示（または画面外にしないための保険）
+        if (screenPos.z < 0f) return;
+
+        // 画面端からはみ出さないようにクランプ
+        Vector2 size = _menuRect.rect.size;
+        Vector2 pivot = _menuRect.pivot;
+        float scale = _menuRect.lossyScale.x; // CanvasScaler による拡大縮小を考慮
+
+        float minX = screenPadding.x + size.x * pivot.x * scale;
+        float maxX = Screen.width - screenPadding.x - size.x * (1f - pivot.x) * scale;
+        float minY = screenPadding.y + size.y * pivot.y * scale;
+        float maxY = Screen.height - screenPadding.y - size.y * (1f - pivot.y) * scale;
+
+        screenPos.x = Mathf.Clamp(screenPos.x, minX, Mathf.Max(minX, maxX));
+        screenPos.y = Mathf.Clamp(screenPos.y, minY, Mathf.Max(minY, maxY));
+
+        _menuRect.position = screenPos;
     }
 
     private void OnClickRepair()
