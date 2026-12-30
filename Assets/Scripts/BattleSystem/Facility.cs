@@ -11,7 +11,7 @@ public class Facility : BattleUnit
     public Vector2Int GridSize { get; private set; } = Vector2Int.one;
 
     private float _cooldownTimer = 0f;
-    private Enemy _currentTarget = null;
+    public Enemy CurrentTarget { get; private set; } = null;
 
     public Facility(
     int id,
@@ -49,20 +49,20 @@ public class Facility : BattleUnit
         if (!IsAlive || AttackDamage <= 0f || _cooldownTimer > 0f) return;
 
         // 5項目チェック：1.攻撃元生存 2.対象存在 3.対象生存 4.射程内 5.攻撃可能属性
-        if (!IsValidTarget(_currentTarget))
+        if (!IsValidTarget(CurrentTarget))
         {
-            _currentTarget = SelectTarget(enemies);
+            CurrentTarget = SelectTarget(enemies);
         }
 
         // 攻撃可能な対象が存在しなければ攻撃せず、攻撃間隔も消費しない
-        if (_currentTarget == null) return;
+        if (CurrentTarget == null) return;
 
         // ダメージ確定時点から攻撃間隔を計測
         _cooldownTimer = AttackInterval;
 
         if (AoeRadius > 0f)
         {
-            Vector2 center = _currentTarget.Position;
+            Vector2 center = CurrentTarget.Position;
             float sqrRadius = AoeRadius * AoeRadius;
 
             // AoE内の敵に同一ダメージを一括適用（撃破処理は敵ごと）
@@ -80,7 +80,7 @@ public class Facility : BattleUnit
         }
         else
         {
-            battleManager.ApplyDamageToEnemy(this, _currentTarget, AttackDamage);
+            battleManager.ApplyDamageToEnemy(this, CurrentTarget, AttackDamage);
         }
     }
 
